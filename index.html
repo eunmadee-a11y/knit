@@ -795,7 +795,7 @@
             </section>
           </div>
 
-          {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트 + 기본 배경색 버튼) */}
+          {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트 + 오른쪽 기본 배경색 버튼) */}
           <footer style={styles.footer}>
             <div style={styles.scrollStrip}>
               <button
@@ -853,22 +853,9 @@
                 <button onClick={handleAddColor} style={styles.addColorBtn}>
                   +저장
                 </button>
-                <button
-                  onClick={handleSetDefaultBg}
-                  style={styles.defaultBgBtn}
-                  title="현재 선택 색상을 기본 배경색으로 설정"
-                >
-                  <span
-                    style={{
-                      ...styles.bgColorDot,
-                      backgroundColor: defaultBgColor,
-                    }}
-                  />
-                  기본배경
-                </button>
               </div>
 
-              <div style={styles.scrollStrip}>
+              <div style={{ ...styles.scrollStrip, flex: 1, minWidth: 0 }}>
                 {palette.map((color) => {
                   const active = selectedColor.toLowerCase() === color.toLowerCase();
                   return (
@@ -886,6 +873,22 @@
                     />
                   );
                 })}
+              </div>
+
+              <div style={styles.defaultBgWrap}>
+                <button
+                  onClick={handleSetDefaultBg}
+                  style={styles.defaultBgBtn}
+                  title="현재 선택 색상을 기본 배경색으로 설정"
+                >
+                  <span
+                    style={{
+                      ...styles.bgColorDot,
+                      backgroundColor: defaultBgColor,
+                    }}
+                  />
+                  기본배경
+                </button>
               </div>
             </div>
           </footer>
@@ -1307,6 +1310,13 @@
         flexShrink: 0,
         paddingRight: 8,
         borderRight: '1px solid #2C2C2E',
+      },
+      defaultBgWrap: {
+        display: 'flex',
+        alignItems: 'center',
+        flexShrink: 0,
+        paddingLeft: 8,
+        borderLeft: '1px solid #2C2C2E',
       },
       colorInput: {
         width: 32,
