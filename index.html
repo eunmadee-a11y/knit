@@ -27,7 +27,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v5';
+    const STORAGE_KEY = 'knit_pattern_studio_v6';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -55,7 +55,7 @@
         Array.from({ length: cols }, () => ({ color: bgColor, symbol: '' }))
       );
 
-    const createNewPattern = (id, name, rows = 2, cols = 5) => ({
+    const createNewPattern = (id, name, rows = 3, cols = 5) => ({
       id,
       name,
       rows,
@@ -81,9 +81,7 @@
           console.error('Failed to load state', e);
         }
         return {
-          patterns: [
-            createNewPattern('p_1', '1번', 3, 5),
-          ],
+          patterns: [createNewPattern('p_1', '1번', 3, 5)],
           activePatternId: 'p_1',
           palette: DEFAULT_PALETTE,
           customSymbols: [],
@@ -115,6 +113,9 @@
       const [previewCellSize, setPreviewCellSize] = useState(18);
       const [history, setHistory] = useState([]);
 
+      // 미리보기에서 탭 순서 교환용 선택 ID
+      const [swapSelectedId, setSwapSelectedId] = useState(null);
+
       // 커스텀 기호 추가 모달 상태
       const [showAddSymbol, setShowAddSymbol] = useState(false);
       const [newSymChar, setNewSymChar] = useState('');
@@ -123,7 +124,6 @@
       const isDrawingRef = useRef(false);
       const lastCellRef = useRef(null);
 
-      // 현재 선택된 탭 패턴
       const activePattern =
         patterns.find((p) => p.id === activePatternId) || patterns[0];
       const { rows, cols, grid } = activePattern;
@@ -148,7 +148,6 @@
         }
       }, [patterns, activePatternId, palette, customSymbols, repeatX]);
 
-      // 현재 탭 패턴 업데이트 헬퍼
       const updateActivePattern = (updater) => {
         setPatterns((prev) =>
           prev.map((p) => (p.id === activePattern.id ? updater(p) : p))
@@ -172,10 +171,11 @@
         if (!last.some((p) => p.id === activePatternId)) {
           setActivePatternId(last[0].id);
         }
+        setSwapSelectedId(null);
         setHistory((prev) => prev.slice(0, -1));
       };
 
-      // 새 패턴 탭 추가
+      // 새 패턴 탭 추가 (현재 코수/단수 그대로 복사)
       const handleAddPatternTab = () => {
         pushHistory();
         const nextNum = patterns.length + 1;
@@ -191,7 +191,6 @@
         if (patterns.length <= 1) return;
         pushHistory();
         const filtered = patterns.filter((p) => p.id !== id);
-        // 탭 이름 번호 재정렬 (1번, 2번, 3번...)
         const renumbered = filtered.map((p, idx) => ({
           ...p,
           name: `${idx + 1}번`,
@@ -200,28 +199,64 @@
         if (activePatternId === id) {
           setActivePatternId(renumbered[0].id);
         }
+        if (swapSelectedId === id) {
+          setSwapSelectedId(null);
+        }
       };
 
-      // 코수/단수 변경 시 현재 탭 즉시 반영
-      const resizeGrid = (nextCols, nextRows) => {
+      // 모든 탭의 코수/단수 동시 변경
+      const resizeAllTabs = (nextCols, nextRows) => {
         const safeCols = Math.max(1, Math.min(30, nextCols));
         const safeRows = Math.max(1, Math.min(30, nextRows));
         if (safeCols === cols && safeRows === rows) return;
 
         pushHistory();
-        updateActivePattern((p) => {
-          const newGrid = Array.from({ length: safeRows }, (_, r) =>
-            Array.from({ length: safeCols }, (_, c) => {
-              const srcRow = r - (safeRows - p.rows);
-              const srcCol = c;
-              if (srcRow >= 0 && srcRow < p.rows && srcCol >= 0 && srcCol < p.cols) {
-                return { ...p.grid[srcRow][srcCol] };
-              }
-              return { color: '#F5F5F7', symbol: '' };
-            })
-          );
-          return { ...p, rows: safeRows, cols: safeCols, grid: newGrid };
+        setPatterns((prev) =>
+          prev.map((p) => {
+            const newGrid = Array.from({ length: safeRows }, (_, r) =>
+              Array.from({ length: safeCols }, (_, c) => {
+                const srcRow = r - (safeRows - p.rows);
+                const srcCol = c;
+                if (srcRow >= 0 && srcRow < p.rows && srcCol >= 0 && srcCol < p.cols) {
+                  return { ...p.grid[srcRow][srcCol] };
+                }
+                return { color: '#F5F5F7', symbol: '' };
+              })
+            );
+            return { ...p, rows: safeRows, cols: safeCols, grid: newGrid };
+          })
+        );
+      };
+
+      // 미리보기에서 탭 클릭 시 두 탭 순서 교환
+      const handlePreviewTabClick = (clickedId) => {
+        if (patterns.length < 2) return;
+
+        // 아무것도 선택 안 된 상태 -> 첫 번째 탭 선택
+        if (!swapSelectedId) {
+          setSwapSelectedId(clickedId);
+          return;
+        }
+
+        // 같은 탭 다시 클릭 -> 선택 취소
+        if (swapSelectedId === clickedId) {
+          setSwapSelectedId(null);
+          return;
+        }
+
+        // 다른 탭 클릭 -> 두 탭 순서 서로 바꾸기
+        pushHistory();
+        setPatterns((prev) => {
+          const next = [...prev];
+          const idxA = next.findIndex((p) => p.id === swapSelectedId);
+          const idxB = next.findIndex((p) => p.id === clickedId);
+          if (idxA === -1 || idxB === -1) return prev;
+          const temp = next[idxA];
+          next[idxA] = next[idxB];
+          next[idxB] = temp;
+          return next;
         });
+        setSwapSelectedId(null);
       };
 
       const applyToolToCell = (rIdx, cIdx) => {
@@ -276,7 +311,6 @@
         lastCellRef.current = null;
       };
 
-      // 마우스 휠 확대/축소
       const handleEditorWheel = (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 4 : -4;
@@ -296,7 +330,6 @@
         setSelectedColor(customColor);
       };
 
-      // 커스텀 기호 저장
       const handleSaveCustomSymbol = (e) => {
         e.preventDefault();
         const display = newSymChar.trim();
@@ -333,13 +366,11 @@
         }));
       };
 
-      // 미리보기 및 JPG 내보내기용: 1번 탭(아래) -> 2번 탭 -> ... 순서로 행 리스트 생성
-      const stackedPatterns = [...patterns].reverse(); // 화면 위쪽부터 렌더링되므로 역순
+      const stackedPatterns = [...patterns].reverse();
       const maxColsPerRow = Math.max(...patterns.map((p) => p.cols));
       const totalPreviewCols = maxColsPerRow * repeatX;
       const totalPreviewRows = patterns.reduce((sum, p) => sum + p.rows, 0);
 
-      // JPG 파일 내보내기
       const handleExportJPG = () => {
         const exportCell = 40;
         const padding = 28;
@@ -391,7 +422,6 @@
             }
           }
 
-          // 반복 경계선 (세로)
           ctx.strokeStyle = '#4B96FF';
           ctx.lineWidth = 2.5;
           for (let rx = 1; rx < repeatX; rx++) {
@@ -402,7 +432,6 @@
             ctx.stroke();
           }
 
-          // 탭 경계선 (가로)
           if (pIdx < stackedPatterns.length - 1) {
             const bottomY = currentY + pat.rows * exportCell;
             ctx.strokeStyle = '#FF6B35';
@@ -425,6 +454,10 @@
         link.href = canvas.toDataURL('image/jpeg', 0.95);
         link.click();
       };
+
+      const swapSelectedName = swapSelectedId
+        ? patterns.find((p) => p.id === swapSelectedId)?.name
+        : null;
 
       return (
         <div
@@ -462,7 +495,6 @@
           <div style={styles.workspace}>
             {/* 왼쪽: 멀티 탭 원본 패턴 제작 화면 */}
             <section style={styles.editorSection}>
-              {/* 탭 바 */}
               <div style={styles.tabBar}>
                 {patterns.map((p) => {
                   const isActive = p.id === activePattern.id;
@@ -501,23 +533,23 @@
               </div>
 
               <div style={styles.sectionHeader}>
-                <span style={styles.sectionTitle}>{activePattern.name} 원본 (휠 확대/축소)</span>
+                <span style={styles.sectionTitle}>{activePattern.name} 원본 (전체 탭 코·단 연동)</span>
                 <div style={styles.compactControls}>
                   <span style={styles.smallLabel}>코</span>
-                  <button onClick={() => resizeGrid(cols - 1, rows)} style={styles.stepBtn}>
+                  <button onClick={() => resizeAllTabs(cols - 1, rows)} style={styles.stepBtn}>
                     -
                   </button>
                   <span style={styles.stepVal}>{cols}</span>
-                  <button onClick={() => resizeGrid(cols + 1, rows)} style={styles.stepBtn}>
+                  <button onClick={() => resizeAllTabs(cols + 1, rows)} style={styles.stepBtn}>
                     +
                   </button>
 
                   <span style={{ ...styles.smallLabel, marginLeft: 6 }}>단</span>
-                  <button onClick={() => resizeGrid(cols, rows - 1)} style={styles.stepBtn}>
+                  <button onClick={() => resizeAllTabs(cols, rows - 1)} style={styles.stepBtn}>
                     -
                   </button>
                   <span style={styles.stepVal}>{rows}</span>
-                  <button onClick={() => resizeGrid(cols, rows + 1)} style={styles.stepBtn}>
+                  <button onClick={() => resizeAllTabs(cols, rows + 1)} style={styles.stepBtn}>
                     +
                   </button>
                 </div>
@@ -589,10 +621,14 @@
               </main>
             </section>
 
-            {/* 오른쪽: 탭별 줄 쌓기 실시간 미리보기 */}
+            {/* 오른쪽: 탭별 줄 쌓기 실시간 미리보기 (클릭으로 순서 변경) */}
             <section style={styles.previewSection}>
               <div style={styles.sectionHeader}>
-                <span style={styles.sectionTitle}>미리보기 (1번부터 아래→위)</span>
+                <span style={styles.sectionTitle}>
+                  {swapSelectedName
+                    ? `순서 변경: ${swapSelectedName} ↔ 바꿀 탭 클릭`
+                    : '미리보기 (탭 이름 클릭 시 순서 변경)'}
+                </span>
                 <div style={styles.compactControls}>
                   <span style={styles.smallLabel}>가로 반복</span>
                   <button
@@ -616,48 +652,68 @@
                   {stackedPatterns.map((pat, pIdx) => {
                     const patColsTotal = pat.cols * repeatX;
                     const isLastInStack = pIdx === stackedPatterns.length - 1;
+                    const isSwapSelected = swapSelectedId === pat.id;
+
                     return (
                       <div
                         key={pat.id}
                         style={{
                           display: 'flex',
-                          flexDirection: 'column',
+                          flexDirection: 'row',
+                          alignItems: 'center',
                           borderBottom: !isLastInStack
                             ? '2px solid #FF6B35'
                             : 'none',
+                          outline: isSwapSelected ? '2px solid #FFD60A' : 'none',
+                          outlineOffset: -1,
                         }}
                       >
-                        {pat.grid.map((row, rIdx) => (
-                          <div key={`${pat.id}-${rIdx}`} style={styles.gridRow}>
-                            {Array.from({ length: patColsTotal }, (_, pc) => {
-                              const cell = row[pc % pat.cols];
-                              const isRightRepeatBorder =
-                                (pc + 1) % pat.cols === 0 && pc !== patColsTotal - 1;
-                              return (
-                                <div
-                                  key={pc}
-                                  style={{
-                                    width: previewCellSize,
-                                    height: previewCellSize,
-                                    backgroundColor: cell.color,
-                                    color: getContrastText(cell.color),
-                                    fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
-                                    borderRight: isRightRepeatBorder
-                                      ? '1.5px solid rgba(75, 150, 255, 0.85)'
-                                      : '0.5px solid rgba(0, 0, 0, 0.15)',
-                                    borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
-                                    ...styles.previewCell,
-                                  }}
-                                >
-                                  {cell.symbol}
-                                </div>
-                              );
-                            })}
-                            <span style={styles.previewTag}>
-                              {rIdx === 0 ? pat.name : ''}
-                            </span>
-                          </div>
-                        ))}
+                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                          {pat.grid.map((row, rIdx) => (
+                            <div key={`${pat.id}-${rIdx}`} style={styles.gridRow}>
+                              {Array.from({ length: patColsTotal }, (_, pc) => {
+                                const cell = row[pc % pat.cols];
+                                const isRightRepeatBorder =
+                                  (pc + 1) % pat.cols === 0 && pc !== patColsTotal - 1;
+                                return (
+                                  <div
+                                    key={pc}
+                                    onClick={() => handlePreviewTabClick(pat.id)}
+                                    style={{
+                                      width: previewCellSize,
+                                      height: previewCellSize,
+                                      backgroundColor: cell.color,
+                                      color: getContrastText(cell.color),
+                                      fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
+                                      borderRight: isRightRepeatBorder
+                                        ? '1.5px solid rgba(75, 150, 255, 0.85)'
+                                        : '0.5px solid rgba(0, 0, 0, 0.15)',
+                                      borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
+                                      cursor: patterns.length > 1 ? 'pointer' : 'default',
+                                      ...styles.previewCell,
+                                    }}
+                                  >
+                                    {cell.symbol}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* 클릭해서 순서를 바꿀 수 있는 탭 이름 버튼 */}
+                        <button
+                          onClick={() => handlePreviewTabClick(pat.id)}
+                          style={{
+                            ...styles.previewTagBtn,
+                            backgroundColor: isSwapSelected ? '#FFD60A' : '#2C2C2E',
+                            color: isSwapSelected ? '#121212' : '#FF6B35',
+                            borderColor: isSwapSelected ? '#FFD60A' : '#3A3A3C',
+                          }}
+                          title="클릭 후 다른 탭을 눌러 순서 바꾸기"
+                        >
+                          {pat.name}
+                        </button>
                       </div>
                     );
                   })}
@@ -1038,12 +1094,15 @@
         lineHeight: 1,
         flexShrink: 0,
       },
-      previewTag: {
+      previewTagBtn: {
+        marginLeft: 8,
+        padding: '3px 7px',
+        borderRadius: 6,
+        border: '1px solid #3A3A3C',
         fontSize: 10,
-        color: '#FF6B35',
         fontWeight: 700,
-        marginLeft: 6,
-        minWidth: 26,
+        cursor: 'pointer',
+        flexShrink: 0,
       },
       rowNumber: {
         width: 24,
