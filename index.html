@@ -27,7 +27,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v6';
+    const STORAGE_KEY = 'knit_pattern_studio_v7';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -113,8 +113,9 @@
       const [previewCellSize, setPreviewCellSize] = useState(18);
       const [history, setHistory] = useState([]);
 
-      // 미리보기에서 탭 순서 교환용 선택 ID
-      const [swapSelectedId, setSwapSelectedId] = useState(null);
+      // 미리보기 드래그 앤 드롭 순서 변경 상태
+      const [draggedTabId, setDraggedTabId] = useState(null);
+      const [dragOverTabId, setDragOverTabId] = useState(null);
 
       // 커스텀 기호 추가 모달 상태
       const [showAddSymbol, setShowAddSymbol] = useState(false);
@@ -171,7 +172,6 @@
         if (!last.some((p) => p.id === activePatternId)) {
           setActivePatternId(last[0].id);
         }
-        setSwapSelectedId(null);
         setHistory((prev) => prev.slice(0, -1));
       };
 
@@ -199,9 +199,6 @@
         if (activePatternId === id) {
           setActivePatternId(renumbered[0].id);
         }
-        if (swapSelectedId === id) {
-          setSwapSelectedId(null);
-        }
       };
 
       // 모든 탭의 코수/단수 동시 변경
@@ -228,35 +225,50 @@
         );
       };
 
-      // 미리보기에서 탭 클릭 시 두 탭 순서 교환
-      const handlePreviewTabClick = (clickedId) => {
-        if (patterns.length < 2) return;
+      // 드래그 앤 드롭으로 탭 순서 변경
+      const handleDragStart = (e, id) => {
+        setDraggedTabId(id);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', id);
+      };
 
-        // 아무것도 선택 안 된 상태 -> 첫 번째 탭 선택
-        if (!swapSelectedId) {
-          setSwapSelectedId(clickedId);
-          return;
+      const handleDragOver = (e, id) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dragOverTabId !== id) {
+          setDragOverTabId(id);
         }
+      };
 
-        // 같은 탭 다시 클릭 -> 선택 취소
-        if (swapSelectedId === clickedId) {
-          setSwapSelectedId(null);
-          return;
+      const handleDragLeave = (id) => {
+        if (dragOverTabId === id) {
+          setDragOverTabId(null);
         }
+      };
 
-        // 다른 탭 클릭 -> 두 탭 순서 서로 바꾸기
+      const handleDrop = (e, targetId) => {
+        e.preventDefault();
+        const sourceId = draggedTabId || e.dataTransfer.getData('text/plain');
+        setDraggedTabId(null);
+        setDragOverTabId(null);
+
+        if (!sourceId || sourceId === targetId) return;
+
         pushHistory();
         setPatterns((prev) => {
           const next = [...prev];
-          const idxA = next.findIndex((p) => p.id === swapSelectedId);
-          const idxB = next.findIndex((p) => p.id === clickedId);
-          if (idxA === -1 || idxB === -1) return prev;
-          const temp = next[idxA];
-          next[idxA] = next[idxB];
-          next[idxB] = temp;
+          const fromIdx = next.findIndex((p) => p.id === sourceId);
+          const toIdx = next.findIndex((p) => p.id === targetId);
+          if (fromIdx === -1 || toIdx === -1) return prev;
+          const [moved] = next.splice(fromIdx, 1);
+          next.splice(toIdx, 0, moved);
           return next;
         });
-        setSwapSelectedId(null);
+      };
+
+      const handleDragEnd = () => {
+        setDraggedTabId(null);
+        setDragOverTabId(null);
       };
 
       const applyToolToCell = (rIdx, cIdx) => {
@@ -371,6 +383,9 @@
       const totalPreviewCols = maxColsPerRow * repeatX;
       const totalPreviewRows = patterns.reduce((sum, p) => sum + p.rows, 0);
 
+      // 미리보기 단수 번호 계산용 (각 패턴 블록의 시작 단수)
+      let runningTopRowOffset = 0;
+
       const handleExportJPG = () => {
         const exportCell = 40;
         const padding = 28;
@@ -454,10 +469,6 @@
         link.href = canvas.toDataURL('image/jpeg', 0.95);
         link.click();
       };
-
-      const swapSelectedName = swapSelectedId
-        ? patterns.find((p) => p.id === swapSelectedId)?.name
-        : null;
 
       return (
         <div
@@ -621,13 +632,11 @@
               </main>
             </section>
 
-            {/* 오른쪽: 탭별 줄 쌓기 실시간 미리보기 (클릭으로 순서 변경) */}
+            {/* 오른쪽: 드래그 앤 드롭 순서 변경 + 더블클릭 이동 + 총 코/단수 표시 */}
             <section style={styles.previewSection}>
               <div style={styles.sectionHeader}>
                 <span style={styles.sectionTitle}>
-                  {swapSelectedName
-                    ? `순서 변경: ${swapSelectedName} ↔ 바꿀 탭 클릭`
-                    : '미리보기 (탭 이름 클릭 시 순서 변경)'}
+                  미리보기 (드래그: 순서변경 · 더블클릭: 편집)
                 </span>
                 <div style={styles.compactControls}>
                   <span style={styles.smallLabel}>가로 반복</span>
@@ -652,11 +661,23 @@
                   {stackedPatterns.map((pat, pIdx) => {
                     const patColsTotal = pat.cols * repeatX;
                     const isLastInStack = pIdx === stackedPatterns.length - 1;
-                    const isSwapSelected = swapSelectedId === pat.id;
+                    const isDragged = draggedTabId === pat.id;
+                    const isDragOver = dragOverTabId === pat.id && draggedTabId !== pat.id;
+                    const isActiveTab = pat.id === activePattern.id;
+
+                    const blockStartTopOffset = runningTopRowOffset;
+                    runningTopRowOffset += pat.rows;
 
                     return (
                       <div
                         key={pat.id}
+                        draggable={patterns.length > 1}
+                        onDragStart={(e) => handleDragStart(e, pat.id)}
+                        onDragOver={(e) => handleDragOver(e, pat.id)}
+                        onDragLeave={() => handleDragLeave(pat.id)}
+                        onDrop={(e) => handleDrop(e, pat.id)}
+                        onDragEnd={handleDragEnd}
+                        onDoubleClick={() => setActivePatternId(pat.id)}
                         style={{
                           display: 'flex',
                           flexDirection: 'row',
@@ -664,59 +685,88 @@
                           borderBottom: !isLastInStack
                             ? '2px solid #FF6B35'
                             : 'none',
-                          outline: isSwapSelected ? '2px solid #FFD60A' : 'none',
+                          opacity: isDragged ? 0.45 : 1,
+                          outline: isDragOver ? '2px dashed #FFD60A' : 'none',
                           outlineOffset: -1,
+                          cursor: patterns.length > 1 ? 'grab' : 'default',
                         }}
+                        title="드래그로 순서 변경 / 더블클릭으로 원본 편집"
                       >
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
-                          {pat.grid.map((row, rIdx) => (
-                            <div key={`${pat.id}-${rIdx}`} style={styles.gridRow}>
-                              {Array.from({ length: patColsTotal }, (_, pc) => {
-                                const cell = row[pc % pat.cols];
-                                const isRightRepeatBorder =
-                                  (pc + 1) % pat.cols === 0 && pc !== patColsTotal - 1;
-                                return (
-                                  <div
-                                    key={pc}
-                                    onClick={() => handlePreviewTabClick(pat.id)}
-                                    style={{
-                                      width: previewCellSize,
-                                      height: previewCellSize,
-                                      backgroundColor: cell.color,
-                                      color: getContrastText(cell.color),
-                                      fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
-                                      borderRight: isRightRepeatBorder
-                                        ? '1.5px solid rgba(75, 150, 255, 0.85)'
-                                        : '0.5px solid rgba(0, 0, 0, 0.15)',
-                                      borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
-                                      cursor: patterns.length > 1 ? 'pointer' : 'default',
-                                      ...styles.previewCell,
-                                    }}
-                                  >
-                                    {cell.symbol}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ))}
+                          {pat.grid.map((row, rIdx) => {
+                            const globalRowNum = totalPreviewRows - (blockStartTopOffset + rIdx);
+                            return (
+                              <div key={`${pat.id}-${rIdx}`} style={styles.gridRow}>
+                                {Array.from({ length: patColsTotal }, (_, pc) => {
+                                  const cell = row[pc % pat.cols];
+                                  const isRightRepeatBorder =
+                                    (pc + 1) % pat.cols === 0 && pc !== patColsTotal - 1;
+                                  return (
+                                    <div
+                                      key={pc}
+                                      style={{
+                                        width: previewCellSize,
+                                        height: previewCellSize,
+                                        backgroundColor: cell.color,
+                                        color: getContrastText(cell.color),
+                                        fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
+                                        borderRight: isRightRepeatBorder
+                                          ? '1.5px solid rgba(75, 150, 255, 0.85)'
+                                          : '0.5px solid rgba(0, 0, 0, 0.15)',
+                                        borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
+                                        ...styles.previewCell,
+                                      }}
+                                    >
+                                      {cell.symbol}
+                                    </div>
+                                  );
+                                })}
+                                {/* 총 단수 번호 (오른쪽) */}
+                                <div
+                                  style={{
+                                    ...styles.previewRowNumber,
+                                    height: previewCellSize,
+                                    fontSize: Math.max(8, Math.min(11, Math.floor(previewCellSize * 0.55))),
+                                  }}
+                                >
+                                  {globalRowNum}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
 
-                        {/* 클릭해서 순서를 바꿀 수 있는 탭 이름 버튼 */}
-                        <button
-                          onClick={() => handlePreviewTabClick(pat.id)}
+                        {/* 드래그/더블클릭 가능한 탭 이름표 */}
+                        <div
                           style={{
-                            ...styles.previewTagBtn,
-                            backgroundColor: isSwapSelected ? '#FFD60A' : '#2C2C2E',
-                            color: isSwapSelected ? '#121212' : '#FF6B35',
-                            borderColor: isSwapSelected ? '#FFD60A' : '#3A3A3C',
+                            ...styles.previewTagBadge,
+                            backgroundColor: isActiveTab ? '#4B96FF' : '#2C2C2E',
+                            color: isActiveTab ? '#FFFFFF' : '#FF6B35',
+                            borderColor: isActiveTab ? '#4B96FF' : '#3A3A3C',
                           }}
-                          title="클릭 후 다른 탭을 눌러 순서 바꾸기"
                         >
                           {pat.name}
-                        </button>
+                        </div>
                       </div>
                     );
                   })}
+
+                  {/* 하단 총 코수 번호 (오른쪽이 1코) */}
+                  <div style={styles.colNumberRow}>
+                    {Array.from({ length: totalPreviewCols }, (_, cIdx) => (
+                      <div
+                        key={cIdx}
+                        style={{
+                          ...styles.previewColNumber,
+                          width: previewCellSize,
+                          fontSize: Math.max(8, Math.min(10, Math.floor(previewCellSize * 0.5))),
+                        }}
+                      >
+                        {totalPreviewCols - cIdx}
+                      </div>
+                    ))}
+                    <div style={{ width: 64 }} />
+                  </div>
                 </div>
               </div>
             </section>
@@ -1094,15 +1144,31 @@
         lineHeight: 1,
         flexShrink: 0,
       },
-      previewTagBtn: {
-        marginLeft: 8,
+      previewRowNumber: {
+        width: 24,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#98989D',
+        fontVariantNumeric: 'tabular-nums',
+        flexShrink: 0,
+      },
+      previewColNumber: {
+        textAlign: 'center',
+        color: '#98989D',
+        fontVariantNumeric: 'tabular-nums',
+        flexShrink: 0,
+      },
+      previewTagBadge: {
+        marginLeft: 6,
         padding: '3px 7px',
         borderRadius: 6,
         border: '1px solid #3A3A3C',
         fontSize: 10,
         fontWeight: 700,
-        cursor: 'pointer',
         flexShrink: 0,
+        minWidth: 34,
+        textAlign: 'center',
       },
       rowNumber: {
         width: 24,
