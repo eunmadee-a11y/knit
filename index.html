@@ -27,17 +27,17 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v3';
+    const STORAGE_KEY = 'knit_pattern_studio_v4';
 
-    const SYMBOLS = [
-      { id: '', label: '없음', display: '' },
-      { id: 'X', label: '짧은', display: '×' },
-      { id: 'T', label: '긴뜨', display: 'T' },
-      { id: 'V', label: '늘림', display: 'V' },
-      { id: 'A', label: '줄임', display: '∧' },
-      { id: 'O', label: '사슬', display: '○' },
-      { id: 'P', label: '겉뜨', display: '·' },
-      { id: 'K', label: '안뜨', display: '—' },
+    const DEFAULT_SYMBOLS = [
+      { id: 'none', label: '없음', display: '', isCustom: false },
+      { id: 'X', label: '짧은', display: '×', isCustom: false },
+      { id: 'T', label: '긴뜨', display: 'T', isCustom: false },
+      { id: 'V', label: '늘림', display: 'V', isCustom: false },
+      { id: 'A', label: '줄임', display: '∧', isCustom: false },
+      { id: 'O', label: '사슬', display: '○', isCustom: false },
+      { id: 'P', label: '겉뜨', display: '·', isCustom: false },
+      { id: 'K', label: '안뜨', display: '—', isCustom: false },
     ];
 
     const DEFAULT_PALETTE = [
@@ -77,6 +77,7 @@
           cols: 5,
           grid: createEmptyGrid(5, 5, '#F5F5F7'),
           palette: DEFAULT_PALETTE,
+          customSymbols: [],
           repeatX: 3,
           repeatY: 2,
         };
@@ -88,6 +89,7 @@
       const [cols, setCols] = useState(initial.cols);
       const [grid, setGrid] = useState(initial.grid);
       const [palette, setPalette] = useState(initial.palette);
+      const [customSymbols, setCustomSymbols] = useState(initial.customSymbols || []);
       const [repeatX, setRepeatX] = useState(initial.repeatX || 3);
       const [repeatY, setRepeatY] = useState(initial.repeatY || 2);
 
@@ -99,20 +101,36 @@
       const [previewCellSize, setPreviewCellSize] = useState(18);
       const [history, setHistory] = useState([]);
 
+      // 커스텀 기호 추가 모달 상태
+      const [showAddSymbol, setShowAddSymbol] = useState(false);
+      const [newSymChar, setNewSymChar] = useState('');
+      const [newSymLabel, setNewSymLabel] = useState('');
+
       const isDrawingRef = useRef(false);
       const lastCellRef = useRef(null);
 
-      // localStorage 자동 저장
+      // 전체 기호 목록 (기본 + 사용자 추가)
+      const allSymbols = [...DEFAULT_SYMBOLS, ...customSymbols];
+
+      // localStorage 자동 저장 (커스텀 기호 포함)
       useEffect(() => {
         try {
           localStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify({ rows, cols, grid, palette, repeatX, repeatY })
+            JSON.stringify({
+              rows,
+              cols,
+              grid,
+              palette,
+              customSymbols,
+              repeatX,
+              repeatY,
+            })
           );
         } catch (e) {
           console.error('Failed to save state', e);
         }
-      }, [rows, cols, grid, palette, repeatX, repeatY]);
+      }, [rows, cols, grid, palette, customSymbols, repeatX, repeatY]);
 
       // 코수/단수 변경 시 즉시 반영
       const resizeGrid = (nextCols, nextRows) => {
@@ -215,11 +233,47 @@
         setCellSize((prev) => Math.max(14, Math.min(72, prev + delta)));
       };
 
+      // 마우스 휠로 반복 미리보기 칸 크기 확대/축소
+      const handlePreviewWheel = (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 2 : -2;
+        setPreviewCellSize((prev) => Math.max(8, Math.min(48, prev + delta)));
+      };
+
       const handleAddColor = () => {
         if (!palette.includes(customColor)) {
           setPalette((prev) => [...prev, customColor]);
         }
         setSelectedColor(customColor);
+      };
+
+      // 커스텀 기호 저장
+      const handleSaveCustomSymbol = (e) => {
+        e.preventDefault();
+        const display = newSymChar.trim();
+        const label = newSymLabel.trim() || display;
+        if (!display) return;
+
+        const newSym = {
+          id: `custom_${Date.now()}`,
+          label,
+          display,
+          isCustom: true,
+        };
+        setCustomSymbols((prev) => [...prev, newSym]);
+        setSelectedSymbol(display);
+        setNewSymChar('');
+        setNewSymLabel('');
+        setShowAddSymbol(false);
+      };
+
+      // 커스텀 기호 삭제
+      const handleDeleteCustomSymbol = (e, id, display) => {
+        e.stopPropagation();
+        setCustomSymbols((prev) => prev.filter((s) => s.id !== id));
+        if (selectedSymbol === display) {
+          setSelectedSymbol('');
+        }
       };
 
       const handleClear = () => {
@@ -232,7 +286,7 @@
       const handleExportJPG = () => {
         const totalRows = rows * repeatY;
         const totalCols = cols * repeatX;
-        const exportCell = 40; // 고화질 저장용 셀 크기
+        const exportCell = 40;
         const padding = 28;
         const headerHeight = 44;
 
@@ -241,11 +295,9 @@
         canvas.height = totalRows * exportCell + padding * 2 + headerHeight;
         const ctx = canvas.getContext('2d');
 
-        // 배경
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // 상단 정보 텍스트
         ctx.fillStyle = '#121212';
         ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'left';
@@ -259,7 +311,6 @@
         const startX = padding;
         const startY = padding + headerHeight;
 
-        // 셀 그리기
         for (let r = 0; r < totalRows; r++) {
           for (let c = 0; c < totalCols; c++) {
             const cell = grid[r % rows][c % cols];
@@ -269,12 +320,10 @@
             ctx.fillStyle = cell.color;
             ctx.fillRect(x, y, exportCell, exportCell);
 
-            // 기본 테두리
             ctx.strokeStyle = 'rgba(0,0,0,0.22)';
             ctx.lineWidth = 1;
             ctx.strokeRect(x, y, exportCell, exportCell);
 
-            // 기호
             if (cell.symbol) {
               ctx.fillStyle = getContrastText(cell.color);
               ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -285,7 +334,6 @@
           }
         }
 
-        // 반복 단위 경계선 강조 (파란색)
         ctx.strokeStyle = '#4B96FF';
         ctx.lineWidth = 3;
         for (let rx = 1; rx < repeatX; rx++) {
@@ -303,12 +351,10 @@
           ctx.stroke();
         }
 
-        // 외곽선
         ctx.strokeStyle = '#121212';
         ctx.lineWidth = 2;
         ctx.strokeRect(startX, startY, totalCols * exportCell, totalRows * exportCell);
 
-        // JPG 다운로드 트리거
         const link = document.createElement('a');
         link.download = `knit-pattern-${totalCols}x${totalRows}.jpg`;
         link.href = canvas.toDataURL('image/jpeg', 0.95);
@@ -377,7 +423,6 @@
                 </div>
               </div>
 
-              {/* 그리기 모드 선택 (3가지) */}
               <div style={styles.modeBar}>
                 {[
                   { id: 'paint', label: '배색+기호' },
@@ -444,10 +489,10 @@
               </main>
             </section>
 
-            {/* 오른쪽: 실시간 반복 패턴 미리보기 */}
+            {/* 오른쪽: 실시간 반복 패턴 미리보기 (휠 확대/축소) */}
             <section style={styles.previewSection}>
               <div style={styles.sectionHeader}>
-                <span style={styles.sectionTitle}>반복 미리보기</span>
+                <span style={styles.sectionTitle}>반복 미리보기 (휠 확대/축소)</span>
                 <div style={styles.compactControls}>
                   <span style={styles.smallLabel}>가로</span>
                   <button
@@ -481,7 +526,7 @@
                 </div>
               </div>
 
-              <div style={styles.previewCanvas}>
+              <div style={styles.previewCanvas} onWheel={handlePreviewWheel}>
                 <div style={styles.gridContainer}>
                   {Array.from({ length: totalPreviewRows }, (_, pr) => (
                     <div key={pr} style={styles.gridRow}>
@@ -523,23 +568,43 @@
           {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트) */}
           <footer style={styles.footer}>
             <div style={styles.scrollStrip}>
-              {SYMBOLS.map((sym) => {
+              {/* 기호 맨 앞 + 추가 버튼 */}
+              <button
+                onClick={() => setShowAddSymbol(true)}
+                style={styles.addSymbolBtn}
+                title="나만의 기호 추가"
+              >
+                <span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: 9, color: '#4B96FF' }}>추가</span>
+              </button>
+
+              {allSymbols.map((sym) => {
                 const active = selectedSymbol === sym.display;
                 return (
-                  <button
-                    key={sym.id || 'none'}
-                    onClick={() => setSelectedSymbol(sym.display)}
-                    style={{
-                      ...styles.symbolBtn,
-                      borderColor: active ? '#4B96FF' : '#333',
-                      backgroundColor: active ? '#2C2C2E' : '#1c1c1e',
-                    }}
-                  >
-                    <span style={{ fontSize: 15, fontWeight: 600 }}>
-                      {sym.display || '빈'}
-                    </span>
-                    <span style={{ fontSize: 9, color: '#999' }}>{sym.label}</span>
-                  </button>
+                  <div key={sym.id} style={styles.symbolWrap}>
+                    <button
+                      onClick={() => setSelectedSymbol(sym.display)}
+                      style={{
+                        ...styles.symbolBtn,
+                        borderColor: active ? '#4B96FF' : '#333',
+                        backgroundColor: active ? '#2C2C2E' : '#1c1c1e',
+                      }}
+                    >
+                      <span style={{ fontSize: 15, fontWeight: 600 }}>
+                        {sym.display || '빈'}
+                      </span>
+                      <span style={{ fontSize: 9, color: '#999' }}>{sym.label}</span>
+                    </button>
+                    {sym.isCustom && (
+                      <button
+                        onClick={(e) => handleDeleteCustomSymbol(e, sym.id, sym.display)}
+                        style={styles.deleteSymBadge}
+                        title="기호 삭제"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -582,6 +647,54 @@
               </div>
             </div>
           </footer>
+
+          {/* 커스텀 기호 추가 모달 */}
+          {showAddSymbol && (
+            <div style={styles.modalBackdrop} onClick={() => setShowAddSymbol(false)}>
+              <form
+                style={styles.modalCard}
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleSaveCustomSymbol}
+              >
+                <h2 style={styles.modalTitle}>새 패턴 기호 추가</h2>
+                <div style={styles.fieldGroup}>
+                  <label style={styles.fieldLabel}>기호 (1~2자 권장)</label>
+                  <input
+                    type="text"
+                    maxLength={3}
+                    placeholder="예: ●, ★, F, △"
+                    value={newSymChar}
+                    onChange={(e) => setNewSymChar(e.target.value)}
+                    style={styles.modalInput}
+                    autoFocus
+                  />
+                </div>
+                <div style={styles.fieldGroup}>
+                  <label style={styles.fieldLabel}>이름</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="예: 팝콘, 앞걸어"
+                    value={newSymLabel}
+                    onChange={(e) => setNewSymLabel(e.target.value)}
+                    style={styles.modalInput}
+                  />
+                </div>
+                <div style={styles.modalActions}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSymbol(false)}
+                    style={styles.modalCancelBtn}
+                  >
+                    취소
+                  </button>
+                  <button type="submit" style={styles.modalSaveBtn}>
+                    저장
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       );
     }
@@ -807,8 +920,28 @@
         display: 'flex',
         gap: 6,
         overflowX: 'auto',
-        padding: '2px 2px',
+        padding: '4px 2px 2px',
         WebkitOverflowScrolling: 'touch',
+        alignItems: 'center',
+      },
+      addSymbolBtn: {
+        minWidth: 42,
+        height: 40,
+        borderRadius: 10,
+        border: '1.5px dashed #4B96FF',
+        backgroundColor: '#121212',
+        color: '#4B96FF',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        gap: 1,
+        cursor: 'pointer',
+      },
+      symbolWrap: {
+        position: 'relative',
+        flexShrink: 0,
       },
       symbolBtn: {
         minWidth: 42,
@@ -820,8 +953,27 @@
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        flexShrink: 0,
         gap: 1,
+        cursor: 'pointer',
+        padding: '0 6px',
+      },
+      deleteSymBadge: {
+        position: 'absolute',
+        top: -5,
+        right: -5,
+        width: 16,
+        height: 16,
+        borderRadius: '50%',
+        border: 'none',
+        backgroundColor: '#FFA59E',
+        color: '#121212',
+        fontSize: 11,
+        fontWeight: 700,
+        lineHeight: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 0,
         cursor: 'pointer',
       },
       paletteBar: {
@@ -862,6 +1014,77 @@
         borderRadius: '50%',
         border: 'none',
         flexShrink: 0,
+        cursor: 'pointer',
+      },
+      modalBackdrop: {
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(0, 0, 0, 0.65)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 20,
+        zIndex: 100,
+      },
+      modalCard: {
+        width: '100%',
+        maxWidth: 300,
+        backgroundColor: '#1c1c1e',
+        borderRadius: 14,
+        border: '1px solid #2C2C2E',
+        padding: 18,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+      },
+      modalTitle: {
+        margin: 0,
+        fontSize: 15,
+        fontWeight: 700,
+        color: '#F5F5F7',
+      },
+      fieldGroup: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+      },
+      fieldLabel: {
+        fontSize: 12,
+        color: '#98989D',
+      },
+      modalInput: {
+        padding: '9px 10px',
+        borderRadius: 8,
+        border: '1px solid #3A3A3C',
+        backgroundColor: '#121212',
+        color: '#F5F5F7',
+        fontSize: 14,
+        outline: 'none',
+      },
+      modalActions: {
+        display: 'flex',
+        justifyContent: 'flex-end',
+        gap: 8,
+        marginTop: 4,
+      },
+      modalCancelBtn: {
+        padding: '8px 14px',
+        borderRadius: 8,
+        border: 'none',
+        backgroundColor: '#2C2C2E',
+        color: '#E5E5EA',
+        fontSize: 13,
+        fontWeight: 600,
+        cursor: 'pointer',
+      },
+      modalSaveBtn: {
+        padding: '8px 14px',
+        borderRadius: 8,
+        border: 'none',
+        backgroundColor: '#4B96FF',
+        color: '#FFFFFF',
+        fontSize: 13,
+        fontWeight: 700,
         cursor: 'pointer',
       },
     };
