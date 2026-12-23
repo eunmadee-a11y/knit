@@ -27,7 +27,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v2';
+    const STORAGE_KEY = 'knit_pattern_studio_v3';
 
     const SYMBOLS = [
       { id: '', label: '없음', display: '' },
@@ -94,9 +94,9 @@
       const [selectedColor, setSelectedColor] = useState(initial.palette[2] || '#FF6B35');
       const [customColor, setCustomColor] = useState('#FF6B35');
       const [selectedSymbol, setSelectedSymbol] = useState('');
-      const [toolMode, setToolMode] = useState('paint'); // 'paint' | 'colorOnly' | 'symbolOnly' | 'scroll'
-      const [cellSize, setCellSize] = useState(38);
-      const [previewCellSize, setPreviewCellSize] = useState(14);
+      const [toolMode, setToolMode] = useState('paint'); // 'paint' | 'colorOnly' | 'symbolOnly'
+      const [cellSize, setCellSize] = useState(40);
+      const [previewCellSize, setPreviewCellSize] = useState(18);
       const [history, setHistory] = useState([]);
 
       const isDrawingRef = useRef(false);
@@ -190,7 +190,6 @@
       };
 
       const onPointerDown = (e, rIdx, cIdx) => {
-        if (toolMode === 'scroll') return;
         e.preventDefault();
         pushHistory();
         isDrawingRef.current = true;
@@ -199,7 +198,7 @@
       };
 
       const onPointerMove = (e) => {
-        if (!isDrawingRef.current || toolMode === 'scroll') return;
+        if (!isDrawingRef.current) return;
         e.preventDefault();
         handlePointerAtPoint(e.clientX, e.clientY);
       };
@@ -207,6 +206,13 @@
       const onPointerUp = () => {
         isDrawingRef.current = false;
         lastCellRef.current = null;
+      };
+
+      // 마우스 휠로 원본 패턴 칸 크기 확대/축소
+      const handleEditorWheel = (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 4 : -4;
+        setCellSize((prev) => Math.max(14, Math.min(72, prev + delta)));
       };
 
       const handleAddColor = () => {
@@ -222,7 +228,93 @@
         setGrid(createEmptyGrid(rows, cols, '#F5F5F7'));
       };
 
-      // 위쪽 실시간 반복 미리보기용 전체 크기 계산
+      // 오른쪽 반복 패턴을 JPG 파일로 내보내기
+      const handleExportJPG = () => {
+        const totalRows = rows * repeatY;
+        const totalCols = cols * repeatX;
+        const exportCell = 40; // 고화질 저장용 셀 크기
+        const padding = 28;
+        const headerHeight = 44;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = totalCols * exportCell + padding * 2;
+        canvas.height = totalRows * exportCell + padding * 2 + headerHeight;
+        const ctx = canvas.getContext('2d');
+
+        // 배경
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 상단 정보 텍스트
+        ctx.fillStyle = '#121212';
+        ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          `뜨개 패턴 (원본 ${cols}코×${rows}단 / 반복 ${totalCols}코×${totalRows}단)`,
+          padding,
+          padding + headerHeight / 2 - 4
+        );
+
+        const startX = padding;
+        const startY = padding + headerHeight;
+
+        // 셀 그리기
+        for (let r = 0; r < totalRows; r++) {
+          for (let c = 0; c < totalCols; c++) {
+            const cell = grid[r % rows][c % cols];
+            const x = startX + c * exportCell;
+            const y = startY + r * exportCell;
+
+            ctx.fillStyle = cell.color;
+            ctx.fillRect(x, y, exportCell, exportCell);
+
+            // 기본 테두리
+            ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, exportCell, exportCell);
+
+            // 기호
+            if (cell.symbol) {
+              ctx.fillStyle = getContrastText(cell.color);
+              ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(cell.symbol, x + exportCell / 2, y + exportCell / 2 + 1);
+            }
+          }
+        }
+
+        // 반복 단위 경계선 강조 (파란색)
+        ctx.strokeStyle = '#4B96FF';
+        ctx.lineWidth = 3;
+        for (let rx = 1; rx < repeatX; rx++) {
+          const x = startX + rx * cols * exportCell;
+          ctx.beginPath();
+          ctx.moveTo(x, startY);
+          ctx.lineTo(x, startY + totalRows * exportCell);
+          ctx.stroke();
+        }
+        for (let ry = 1; ry < repeatY; ry++) {
+          const y = startY + ry * rows * exportCell;
+          ctx.beginPath();
+          ctx.moveTo(startX, y);
+          ctx.lineTo(startX + totalCols * exportCell, y);
+          ctx.stroke();
+        }
+
+        // 외곽선
+        ctx.strokeStyle = '#121212';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(startX, startY, totalCols * exportCell, totalRows * exportCell);
+
+        // JPG 다운로드 트리거
+        const link = document.createElement('a');
+        link.download = `knit-pattern-${totalCols}x${totalRows}.jpg`;
+        link.href = canvas.toDataURL('image/jpeg', 0.95);
+        link.click();
+      };
+
       const totalPreviewRows = rows * repeatY;
       const totalPreviewCols = cols * repeatX;
 
@@ -252,179 +344,183 @@
               <button onClick={handleClear} style={{ ...styles.iconBtn, color: '#FFA59E' }}>
                 초기화
               </button>
+              <button onClick={handleExportJPG} style={styles.exportBtn}>
+                JPG 내보내기
+              </button>
             </div>
           </header>
 
-          {/* 2. 위쪽: 실시간 반복 패턴 미리보기 영역 */}
-          <section style={styles.previewSection}>
-            <div style={styles.sectionHeader}>
-              <span style={styles.sectionTitle}>실시간 반복 미리보기</span>
-              <div style={styles.compactControls}>
-                <span style={styles.smallLabel}>가로</span>
-                <button
-                  onClick={() => setRepeatX((v) => Math.max(1, v - 1))}
-                  style={styles.stepBtn}
-                >
-                  -
-                </button>
-                <span style={styles.stepVal}>{repeatX}</span>
-                <button
-                  onClick={() => setRepeatX((v) => Math.min(8, v + 1))}
-                  style={styles.stepBtn}
-                >
-                  +
-                </button>
+          {/* 2. 메인 영역: 왼쪽(원본 제작) / 오른쪽(실시간 반복) */}
+          <div style={styles.workspace}>
+            {/* 왼쪽: 원본 패턴 제작 화면 */}
+            <section style={styles.editorSection}>
+              <div style={styles.sectionHeader}>
+                <span style={styles.sectionTitle}>패턴 원본 (휠 확대/축소)</span>
+                <div style={styles.compactControls}>
+                  <span style={styles.smallLabel}>코</span>
+                  <button onClick={() => resizeGrid(cols - 1, rows)} style={styles.stepBtn}>
+                    -
+                  </button>
+                  <span style={styles.stepVal}>{cols}</span>
+                  <button onClick={() => resizeGrid(cols + 1, rows)} style={styles.stepBtn}>
+                    +
+                  </button>
 
-                <span style={{ ...styles.smallLabel, marginLeft: 6 }}>세로</span>
-                <button
-                  onClick={() => setRepeatY((v) => Math.max(1, v - 1))}
-                  style={styles.stepBtn}
-                >
-                  -
-                </button>
-                <span style={styles.stepVal}>{repeatY}</span>
-                <button
-                  onClick={() => setRepeatY((v) => Math.min(8, v + 1))}
-                  style={styles.stepBtn}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-
-            <div style={styles.previewCanvas}>
-              <div style={styles.gridContainer}>
-                {Array.from({ length: totalPreviewRows }, (_, pr) => (
-                  <div key={pr} style={styles.gridRow}>
-                    {Array.from({ length: totalPreviewCols }, (_, pc) => {
-                      const cell = grid[pr % rows][pc % cols];
-                      const isRightBorder = (pc + 1) % cols === 0 && pc !== totalPreviewCols - 1;
-                      const isBottomBorder = (pr + 1) % rows === 0 && pr !== totalPreviewRows - 1;
-                      return (
-                        <div
-                          key={pc}
-                          style={{
-                            width: previewCellSize,
-                            height: previewCellSize,
-                            backgroundColor: cell.color,
-                            color: getContrastText(cell.color),
-                            fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
-                            borderRight: isRightBorder
-                              ? '1.5px solid rgba(75, 150, 255, 0.7)'
-                              : '0.5px solid rgba(0, 0, 0, 0.15)',
-                            borderBottom: isBottomBorder
-                              ? '1.5px solid rgba(75, 150, 255, 0.7)'
-                              : '0.5px solid rgba(0, 0, 0, 0.15)',
-                            ...styles.previewCell,
-                          }}
-                        >
-                          {cell.symbol}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* 3. 아래쪽: 실시간 패턴 그리기(편집) 영역 */}
-          <section style={styles.editorSection}>
-            <div style={styles.sectionHeader}>
-              <div style={styles.compactControls}>
-                <span style={styles.sectionTitle}>패턴 그리기</span>
-                <span style={styles.smallLabel}>코</span>
-                <button onClick={() => resizeGrid(cols - 1, rows)} style={styles.stepBtn}>
-                  -
-                </button>
-                <span style={styles.stepVal}>{cols}</span>
-                <button onClick={() => resizeGrid(cols + 1, rows)} style={styles.stepBtn}>
-                  +
-                </button>
-
-                <span style={{ ...styles.smallLabel, marginLeft: 4 }}>단</span>
-                <button onClick={() => resizeGrid(cols, rows - 1)} style={styles.stepBtn}>
-                  -
-                </button>
-                <span style={styles.stepVal}>{rows}</span>
-                <button onClick={() => resizeGrid(cols, rows + 1)} style={styles.stepBtn}>
-                  +
-                </button>
-              </div>
-            </div>
-
-            {/* 그리기 모드 전환 */}
-            <div style={styles.modeBar}>
-              {[
-                { id: 'paint', label: '배색+기호' },
-                { id: 'colorOnly', label: '배색만' },
-                { id: 'symbolOnly', label: '기호만' },
-                { id: 'scroll', label: '화면이동' },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => setToolMode(m.id)}
-                  style={{
-                    ...styles.modeBtn,
-                    backgroundColor: toolMode === m.id ? '#4B96FF' : '#1c1c1e',
-                    color: toolMode === m.id ? '#FFFFFF' : '#A1A1A6',
-                    fontWeight: toolMode === m.id ? 600 : 400,
-                  }}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <main
-              style={{
-                ...styles.canvasWrapper,
-                overflow: toolMode === 'scroll' ? 'auto' : 'hidden',
-                touchAction: toolMode === 'scroll' ? 'auto' : 'none',
-              }}
-              onPointerMove={onPointerMove}
-            >
-              <div style={styles.gridContainer}>
-                {grid.map((row, rIdx) => {
-                  const rowNum = rows - rIdx;
-                  return (
-                    <div key={rIdx} style={styles.gridRow}>
-                      {row.map((cell, cIdx) => (
-                        <div
-                          key={cIdx}
-                          data-row={rIdx}
-                          data-col={cIdx}
-                          onPointerDown={(e) => onPointerDown(e, rIdx, cIdx)}
-                          style={{
-                            width: cellSize,
-                            height: cellSize,
-                            backgroundColor: cell.color,
-                            color: getContrastText(cell.color),
-                            fontSize: Math.max(12, Math.floor(cellSize * 0.5)),
-                            ...styles.cell,
-                          }}
-                        >
-                          {cell.symbol}
-                        </div>
-                      ))}
-                      <div style={{ ...styles.rowNumber, height: cellSize }}>{rowNum}</div>
-                    </div>
-                  );
-                })}
-
-                <div style={styles.colNumberRow}>
-                  {Array.from({ length: cols }, (_, cIdx) => (
-                    <div key={cIdx} style={{ ...styles.colNumber, width: cellSize }}>
-                      {cols - cIdx}
-                    </div>
-                  ))}
-                  <div style={{ width: 24 }} />
+                  <span style={{ ...styles.smallLabel, marginLeft: 6 }}>단</span>
+                  <button onClick={() => resizeGrid(cols, rows - 1)} style={styles.stepBtn}>
+                    -
+                  </button>
+                  <span style={styles.stepVal}>{rows}</span>
+                  <button onClick={() => resizeGrid(cols, rows + 1)} style={styles.stepBtn}>
+                    +
+                  </button>
                 </div>
               </div>
-            </main>
-          </section>
 
-          {/* 4. 하단 도구 모음 (기호 + 자유 색상 팔레트) */}
+              {/* 그리기 모드 선택 (3가지) */}
+              <div style={styles.modeBar}>
+                {[
+                  { id: 'paint', label: '배색+기호' },
+                  { id: 'colorOnly', label: '배색만' },
+                  { id: 'symbolOnly', label: '기호만' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => setToolMode(m.id)}
+                    style={{
+                      ...styles.modeBtn,
+                      backgroundColor: toolMode === m.id ? '#4B96FF' : '#1c1c1e',
+                      color: toolMode === m.id ? '#FFFFFF' : '#A1A1A6',
+                      fontWeight: toolMode === m.id ? 600 : 400,
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <main
+                style={styles.canvasWrapper}
+                onPointerMove={onPointerMove}
+                onWheel={handleEditorWheel}
+              >
+                <div style={styles.gridContainer}>
+                  {grid.map((row, rIdx) => {
+                    const rowNum = rows - rIdx;
+                    return (
+                      <div key={rIdx} style={styles.gridRow}>
+                        {row.map((cell, cIdx) => (
+                          <div
+                            key={cIdx}
+                            data-row={rIdx}
+                            data-col={cIdx}
+                            onPointerDown={(e) => onPointerDown(e, rIdx, cIdx)}
+                            style={{
+                              width: cellSize,
+                              height: cellSize,
+                              backgroundColor: cell.color,
+                              color: getContrastText(cell.color),
+                              fontSize: Math.max(10, Math.floor(cellSize * 0.5)),
+                              ...styles.cell,
+                            }}
+                          >
+                            {cell.symbol}
+                          </div>
+                        ))}
+                        <div style={{ ...styles.rowNumber, height: cellSize }}>{rowNum}</div>
+                      </div>
+                    );
+                  })}
+
+                  <div style={styles.colNumberRow}>
+                    {Array.from({ length: cols }, (_, cIdx) => (
+                      <div key={cIdx} style={{ ...styles.colNumber, width: cellSize }}>
+                        {cols - cIdx}
+                      </div>
+                    ))}
+                    <div style={{ width: 24 }} />
+                  </div>
+                </div>
+              </main>
+            </section>
+
+            {/* 오른쪽: 실시간 반복 패턴 미리보기 */}
+            <section style={styles.previewSection}>
+              <div style={styles.sectionHeader}>
+                <span style={styles.sectionTitle}>반복 미리보기</span>
+                <div style={styles.compactControls}>
+                  <span style={styles.smallLabel}>가로</span>
+                  <button
+                    onClick={() => setRepeatX((v) => Math.max(1, v - 1))}
+                    style={styles.stepBtn}
+                  >
+                    -
+                  </button>
+                  <span style={styles.stepVal}>{repeatX}</span>
+                  <button
+                    onClick={() => setRepeatX((v) => Math.min(8, v + 1))}
+                    style={styles.stepBtn}
+                  >
+                    +
+                  </button>
+
+                  <span style={{ ...styles.smallLabel, marginLeft: 6 }}>세로</span>
+                  <button
+                    onClick={() => setRepeatY((v) => Math.max(1, v - 1))}
+                    style={styles.stepBtn}
+                  >
+                    -
+                  </button>
+                  <span style={styles.stepVal}>{repeatY}</span>
+                  <button
+                    onClick={() => setRepeatY((v) => Math.min(8, v + 1))}
+                    style={styles.stepBtn}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div style={styles.previewCanvas}>
+                <div style={styles.gridContainer}>
+                  {Array.from({ length: totalPreviewRows }, (_, pr) => (
+                    <div key={pr} style={styles.gridRow}>
+                      {Array.from({ length: totalPreviewCols }, (_, pc) => {
+                        const cell = grid[pr % rows][pc % cols];
+                        const isRightBorder =
+                          (pc + 1) % cols === 0 && pc !== totalPreviewCols - 1;
+                        const isBottomBorder =
+                          (pr + 1) % rows === 0 && pr !== totalPreviewRows - 1;
+                        return (
+                          <div
+                            key={pc}
+                            style={{
+                              width: previewCellSize,
+                              height: previewCellSize,
+                              backgroundColor: cell.color,
+                              color: getContrastText(cell.color),
+                              fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
+                              borderRight: isRightBorder
+                                ? '1.5px solid rgba(75, 150, 255, 0.8)'
+                                : '0.5px solid rgba(0, 0, 0, 0.15)',
+                              borderBottom: isBottomBorder
+                                ? '1.5px solid rgba(75, 150, 255, 0.8)'
+                                : '0.5px solid rgba(0, 0, 0, 0.15)',
+                              ...styles.previewCell,
+                            }}
+                          >
+                            {cell.symbol}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트) */}
           <footer style={styles.footer}>
             <div style={styles.scrollStrip}>
               {SYMBOLS.map((sym) => {
@@ -536,36 +632,53 @@
         fontWeight: 600,
         cursor: 'pointer',
       },
-      previewSection: {
+      exportBtn: {
+        padding: '6px 12px',
+        borderRadius: 8,
+        border: 'none',
+        backgroundColor: '#E2F2D5',
+        color: '#121212',
+        fontSize: 12,
+        fontWeight: 700,
+        cursor: 'pointer',
+      },
+      workspace: {
         display: 'flex',
-        flexDirection: 'column',
-        height: '32%',
-        minHeight: 140,
-        backgroundColor: '#161618',
-        borderBottom: '2px solid #2C2C2E',
-        padding: '6px 12px 8px',
-        flexShrink: 0,
+        flexDirection: 'row',
+        flex: 1,
+        minHeight: 0,
+        overflow: 'hidden',
       },
       editorSection: {
         display: 'flex',
         flexDirection: 'column',
         flex: 1,
-        minHeight: 0,
+        minWidth: 0,
+        borderRight: '2px solid #2C2C2E',
         backgroundColor: '#121212',
-        padding: '6px 12px 4px',
+        padding: '8px 12px',
+      },
+      previewSection: {
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        minWidth: 0,
+        backgroundColor: '#161618',
+        padding: '8px 12px',
       },
       sectionHeader: {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 6,
+        flexWrap: 'wrap',
+        gap: 6,
+        marginBottom: 8,
         flexShrink: 0,
       },
       sectionTitle: {
         fontSize: 12,
         fontWeight: 700,
         color: '#E5E5EA',
-        marginRight: 6,
       },
       compactControls: {
         display: 'flex',
@@ -589,6 +702,7 @@
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        cursor: 'pointer',
       },
       stepVal: {
         minWidth: 16,
@@ -597,31 +711,11 @@
         fontWeight: 600,
         fontVariantNumeric: 'tabular-nums',
       },
-      previewCanvas: {
-        flex: 1,
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        overflow: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        borderRadius: 8,
-        backgroundColor: '#0E0E10',
-        padding: 6,
-      },
-      previewCell: {
-        boxSizing: 'border-box',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontWeight: 700,
-        lineHeight: 1,
-        flexShrink: 0,
-      },
       modeBar: {
         display: 'grid',
-        gridTemplateColumns: 'repeat(4, 1fr)',
+        gridTemplateColumns: 'repeat(3, 1fr)',
         gap: 6,
-        marginBottom: 6,
+        marginBottom: 8,
         flexShrink: 0,
       },
       modeBtn: {
@@ -636,7 +730,22 @@
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
+        overflow: 'auto',
+        touchAction: 'none',
+        borderRadius: 8,
+        backgroundColor: '#0E0E10',
+        padding: 8,
+      },
+      previewCanvas: {
+        flex: 1,
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        overflow: 'auto',
         WebkitOverflowScrolling: 'touch',
+        borderRadius: 8,
+        backgroundColor: '#0E0E10',
+        padding: 8,
       },
       gridContainer: {
         display: 'inline-flex',
@@ -649,6 +758,15 @@
       cell: {
         boxSizing: 'border-box',
         border: '0.5px solid rgba(0, 0, 0, 0.28)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontWeight: 700,
+        lineHeight: 1,
+        flexShrink: 0,
+      },
+      previewCell: {
+        boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -704,6 +822,7 @@
         justifyContent: 'center',
         flexShrink: 0,
         gap: 1,
+        cursor: 'pointer',
       },
       paletteBar: {
         display: 'flex',
@@ -735,6 +854,7 @@
         color: '#E5E5EA',
         fontSize: 11,
         fontWeight: 600,
+        cursor: 'pointer',
       },
       swatch: {
         width: 30,
@@ -742,6 +862,7 @@
         borderRadius: '50%',
         border: 'none',
         flexShrink: 0,
+        cursor: 'pointer',
       },
     };
 
