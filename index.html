@@ -27,7 +27,8 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v8';
+    const STORAGE_KEY = 'knit_pattern_studio_v9';
+    const NEW_TAB_BG = '#FFFFFF';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -41,6 +42,7 @@
     ];
 
     const DEFAULT_PALETTE = [
+      '#FFFFFF',
       '#F5F5F7',
       '#2C2C2E',
       '#FF6B35',
@@ -50,16 +52,17 @@
       '#FFD60A',
     ];
 
-    const createEmptyGrid = (rows, cols, bgColor = '#F5F5F7') =>
+    const createEmptyGrid = (rows, cols, bgColor = NEW_TAB_BG) =>
       Array.from({ length: rows }, () =>
         Array.from({ length: cols }, () => ({ color: bgColor, symbol: '' }))
       );
 
-    const createNewPattern = (id, name, rows = 3, cols = 5, bgColor = '#F5F5F7') => ({
+    const createNewPattern = (id, name, rows = 3, cols = 5, bgColor = NEW_TAB_BG) => ({
       id,
       name,
       rows,
       cols,
+      bgColor,
       grid: createEmptyGrid(rows, cols, bgColor),
     });
 
@@ -81,12 +84,11 @@
           console.error('Failed to load state', e);
         }
         return {
-          patterns: [createNewPattern('p_1', '1번', 3, 5, '#F5F5F7')],
+          patterns: [createNewPattern('p_1', '1번', 3, 5, NEW_TAB_BG)],
           activePatternId: 'p_1',
           palette: DEFAULT_PALETTE,
           customSymbols: [],
           repeatX: 3,
-          defaultBgColor: '#F5F5F7',
         };
       };
 
@@ -94,8 +96,11 @@
 
       const [patterns, setPatterns] = useState(
         initial.patterns && initial.patterns.length > 0
-          ? initial.patterns
-          : [createNewPattern('p_1', '1번', 3, 5, initial.defaultBgColor || '#F5F5F7')]
+          ? initial.patterns.map((p) => ({
+              ...p,
+              bgColor: p.bgColor || NEW_TAB_BG,
+            }))
+          : [createNewPattern('p_1', '1번', 3, 5, NEW_TAB_BG)]
       );
       const [activePatternId, setActivePatternId] = useState(
         initial.activePatternId || (initial.patterns?.[0]?.id ?? 'p_1')
@@ -103,10 +108,9 @@
       const [palette, setPalette] = useState(initial.palette || DEFAULT_PALETTE);
       const [customSymbols, setCustomSymbols] = useState(initial.customSymbols || []);
       const [repeatX, setRepeatX] = useState(initial.repeatX || 3);
-      const [defaultBgColor, setDefaultBgColor] = useState(initial.defaultBgColor || '#F5F5F7');
 
       const [selectedColor, setSelectedColor] = useState(
-        (initial.palette && initial.palette[2]) || '#FF6B35'
+        (initial.palette && initial.palette[3]) || '#FF6B35'
       );
       const [customColor, setCustomColor] = useState('#FF6B35');
       const [selectedSymbol, setSelectedSymbol] = useState('');
@@ -130,6 +134,7 @@
       const activePattern =
         patterns.find((p) => p.id === activePatternId) || patterns[0];
       const { rows, cols, grid } = activePattern;
+      const activeBgColor = activePattern.bgColor || NEW_TAB_BG;
 
       const allSymbols = [...DEFAULT_SYMBOLS, ...customSymbols];
 
@@ -144,13 +149,12 @@
               palette,
               customSymbols,
               repeatX,
-              defaultBgColor,
             })
           );
         } catch (e) {
           console.error('Failed to save state', e);
         }
-      }, [patterns, activePatternId, palette, customSymbols, repeatX, defaultBgColor]);
+      }, [patterns, activePatternId, palette, customSymbols, repeatX]);
 
       const updateActivePattern = (updater) => {
         setPatterns((prev) =>
@@ -178,36 +182,31 @@
         setHistory((prev) => prev.slice(0, -1));
       };
 
-      // 기본 배경색 설정 버튼 핸들러
+      // 기본 배경색 설정 버튼 핸들러 (현재 보고 있는 탭만 즉시 변경)
       const handleSetDefaultBg = () => {
-        const prevBg = defaultBgColor;
-        setDefaultBgColor(selectedColor);
-        if (
-          prevBg.toLowerCase() !== selectedColor.toLowerCase() &&
-          window.confirm('기본 배경색을 저장했습니다.\n현재 모든 탭의 기존 배경색 칸도 새 배경색으로 바꿀까요?')
-        ) {
-          pushHistory();
-          setPatterns((prev) =>
-            prev.map((p) => ({
-              ...p,
-              grid: p.grid.map((row) =>
-                row.map((cell) =>
-                  cell.color.toLowerCase() === prevBg.toLowerCase()
-                    ? { ...cell, color: selectedColor }
-                    : cell
-                )
-              ),
-            }))
-          );
-        }
+        const prevBg = activePattern.bgColor || NEW_TAB_BG;
+        if (prevBg.toLowerCase() === selectedColor.toLowerCase()) return;
+
+        pushHistory();
+        updateActivePattern((p) => ({
+          ...p,
+          bgColor: selectedColor,
+          grid: p.grid.map((row) =>
+            row.map((cell) =>
+              cell.color.toLowerCase() === prevBg.toLowerCase()
+                ? { ...cell, color: selectedColor }
+                : cell
+            )
+          ),
+        }));
       };
 
-      // 새 패턴 탭 추가 (현재 코수/단수 및 기본 배경색 적용)
+      // 새 패턴 탭 추가 (항상 기본 흰색 배경 고정)
       const handleAddPatternTab = () => {
         pushHistory();
         const nextNum = patterns.length + 1;
         const newId = `p_${Date.now()}`;
-        const newPattern = createNewPattern(newId, `${nextNum}번`, rows, cols, defaultBgColor);
+        const newPattern = createNewPattern(newId, `${nextNum}번`, rows, cols, NEW_TAB_BG);
         setPatterns((prev) => [...prev, newPattern]);
         setActivePatternId(newId);
       };
@@ -228,7 +227,7 @@
         }
       };
 
-      // 모든 탭의 코수/단수 동시 변경
+      // 모든 탭의 코수/단수 동시 변경 (각 탭의 고유 배경색 유지)
       const resizeAllTabs = (nextCols, nextRows) => {
         const safeCols = Math.max(1, Math.min(30, nextCols));
         const safeRows = Math.max(1, Math.min(30, nextRows));
@@ -237,6 +236,7 @@
         pushHistory();
         setPatterns((prev) =>
           prev.map((p) => {
+            const tabBg = p.bgColor || NEW_TAB_BG;
             const newGrid = Array.from({ length: safeRows }, (_, r) =>
               Array.from({ length: safeCols }, (_, c) => {
                 const srcRow = r - (safeRows - p.rows);
@@ -244,7 +244,7 @@
                 if (srcRow >= 0 && srcRow < p.rows && srcCol >= 0 && srcCol < p.cols) {
                   return { ...p.grid[srcRow][srcCol] };
                 }
-                return { color: defaultBgColor, symbol: '' };
+                return { color: tabBg, symbol: '' };
               })
             );
             return { ...p, rows: safeRows, cols: safeCols, grid: newGrid };
@@ -401,7 +401,7 @@
         pushHistory();
         updateActivePattern((p) => ({
           ...p,
-          grid: createEmptyGrid(p.rows, p.cols, defaultBgColor),
+          grid: createEmptyGrid(p.rows, p.cols, p.bgColor || NEW_TAB_BG),
         }));
       };
 
@@ -879,12 +879,12 @@
                 <button
                   onClick={handleSetDefaultBg}
                   style={styles.defaultBgBtn}
-                  title="현재 선택 색상을 기본 배경색으로 설정"
+                  title="현재 선택 색상을 이 탭의 기본 배경색으로 설정"
                 >
                   <span
                     style={{
                       ...styles.bgColorDot,
-                      backgroundColor: defaultBgColor,
+                      backgroundColor: activeBgColor,
                     }}
                   />
                   기본배경
