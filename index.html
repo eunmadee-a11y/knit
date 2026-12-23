@@ -27,7 +27,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v7';
+    const STORAGE_KEY = 'knit_pattern_studio_v8';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -55,12 +55,12 @@
         Array.from({ length: cols }, () => ({ color: bgColor, symbol: '' }))
       );
 
-    const createNewPattern = (id, name, rows = 3, cols = 5) => ({
+    const createNewPattern = (id, name, rows = 3, cols = 5, bgColor = '#F5F5F7') => ({
       id,
       name,
       rows,
       cols,
-      grid: createEmptyGrid(rows, cols, '#F5F5F7'),
+      grid: createEmptyGrid(rows, cols, bgColor),
     });
 
     const getContrastText = (hex) => {
@@ -81,11 +81,12 @@
           console.error('Failed to load state', e);
         }
         return {
-          patterns: [createNewPattern('p_1', '1번', 3, 5)],
+          patterns: [createNewPattern('p_1', '1번', 3, 5, '#F5F5F7')],
           activePatternId: 'p_1',
           palette: DEFAULT_PALETTE,
           customSymbols: [],
           repeatX: 3,
+          defaultBgColor: '#F5F5F7',
         };
       };
 
@@ -94,7 +95,7 @@
       const [patterns, setPatterns] = useState(
         initial.patterns && initial.patterns.length > 0
           ? initial.patterns
-          : [createNewPattern('p_1', '1번', 3, 5)]
+          : [createNewPattern('p_1', '1번', 3, 5, initial.defaultBgColor || '#F5F5F7')]
       );
       const [activePatternId, setActivePatternId] = useState(
         initial.activePatternId || (initial.patterns?.[0]?.id ?? 'p_1')
@@ -102,6 +103,7 @@
       const [palette, setPalette] = useState(initial.palette || DEFAULT_PALETTE);
       const [customSymbols, setCustomSymbols] = useState(initial.customSymbols || []);
       const [repeatX, setRepeatX] = useState(initial.repeatX || 3);
+      const [defaultBgColor, setDefaultBgColor] = useState(initial.defaultBgColor || '#F5F5F7');
 
       const [selectedColor, setSelectedColor] = useState(
         (initial.palette && initial.palette[2]) || '#FF6B35'
@@ -142,12 +144,13 @@
               palette,
               customSymbols,
               repeatX,
+              defaultBgColor,
             })
           );
         } catch (e) {
           console.error('Failed to save state', e);
         }
-      }, [patterns, activePatternId, palette, customSymbols, repeatX]);
+      }, [patterns, activePatternId, palette, customSymbols, repeatX, defaultBgColor]);
 
       const updateActivePattern = (updater) => {
         setPatterns((prev) =>
@@ -175,12 +178,36 @@
         setHistory((prev) => prev.slice(0, -1));
       };
 
-      // 새 패턴 탭 추가 (현재 코수/단수 그대로 복사)
+      // 기본 배경색 설정 버튼 핸들러
+      const handleSetDefaultBg = () => {
+        const prevBg = defaultBgColor;
+        setDefaultBgColor(selectedColor);
+        if (
+          prevBg.toLowerCase() !== selectedColor.toLowerCase() &&
+          window.confirm('기본 배경색을 저장했습니다.\n현재 모든 탭의 기존 배경색 칸도 새 배경색으로 바꿀까요?')
+        ) {
+          pushHistory();
+          setPatterns((prev) =>
+            prev.map((p) => ({
+              ...p,
+              grid: p.grid.map((row) =>
+                row.map((cell) =>
+                  cell.color.toLowerCase() === prevBg.toLowerCase()
+                    ? { ...cell, color: selectedColor }
+                    : cell
+                )
+              ),
+            }))
+          );
+        }
+      };
+
+      // 새 패턴 탭 추가 (현재 코수/단수 및 기본 배경색 적용)
       const handleAddPatternTab = () => {
         pushHistory();
         const nextNum = patterns.length + 1;
         const newId = `p_${Date.now()}`;
-        const newPattern = createNewPattern(newId, `${nextNum}번`, rows, cols);
+        const newPattern = createNewPattern(newId, `${nextNum}번`, rows, cols, defaultBgColor);
         setPatterns((prev) => [...prev, newPattern]);
         setActivePatternId(newId);
       };
@@ -217,7 +244,7 @@
                 if (srcRow >= 0 && srcRow < p.rows && srcCol >= 0 && srcCol < p.cols) {
                   return { ...p.grid[srcRow][srcCol] };
                 }
-                return { color: '#F5F5F7', symbol: '' };
+                return { color: defaultBgColor, symbol: '' };
               })
             );
             return { ...p, rows: safeRows, cols: safeCols, grid: newGrid };
@@ -374,7 +401,7 @@
         pushHistory();
         updateActivePattern((p) => ({
           ...p,
-          grid: createEmptyGrid(p.rows, p.cols, '#F5F5F7'),
+          grid: createEmptyGrid(p.rows, p.cols, defaultBgColor),
         }));
       };
 
@@ -383,7 +410,6 @@
       const totalPreviewCols = maxColsPerRow * repeatX;
       const totalPreviewRows = patterns.reduce((sum, p) => sum + p.rows, 0);
 
-      // 미리보기 단수 번호 계산용 (각 패턴 블록의 시작 단수)
       let runningTopRowOffset = 0;
 
       const handleExportJPG = () => {
@@ -721,7 +747,6 @@
                                     </div>
                                   );
                                 })}
-                                {/* 총 단수 번호 (오른쪽) */}
                                 <div
                                   style={{
                                     ...styles.previewRowNumber,
@@ -736,7 +761,6 @@
                           })}
                         </div>
 
-                        {/* 드래그/더블클릭 가능한 탭 이름표 */}
                         <div
                           style={{
                             ...styles.previewTagBadge,
@@ -751,7 +775,6 @@
                     );
                   })}
 
-                  {/* 하단 총 코수 번호 (오른쪽이 1코) */}
                   <div style={styles.colNumberRow}>
                     {Array.from({ length: totalPreviewCols }, (_, cIdx) => (
                       <div
@@ -772,7 +795,7 @@
             </section>
           </div>
 
-          {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트) */}
+          {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트 + 기본 배경색 버튼) */}
           <footer style={styles.footer}>
             <div style={styles.scrollStrip}>
               <button
@@ -829,6 +852,19 @@
                 />
                 <button onClick={handleAddColor} style={styles.addColorBtn}>
                   +저장
+                </button>
+                <button
+                  onClick={handleSetDefaultBg}
+                  style={styles.defaultBgBtn}
+                  title="현재 선택 색상을 기본 배경색으로 설정"
+                >
+                  <span
+                    style={{
+                      ...styles.bgColorDot,
+                      backgroundColor: defaultBgColor,
+                    }}
+                  />
+                  기본배경
                 </button>
               </div>
 
@@ -1290,6 +1326,26 @@
         fontSize: 11,
         fontWeight: 600,
         cursor: 'pointer',
+      },
+      defaultBgBtn: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: '5px 7px',
+        borderRadius: 8,
+        border: '1px solid #3A3A3C',
+        backgroundColor: '#2C2C2E',
+        color: '#E5E5EA',
+        fontSize: 11,
+        fontWeight: 600,
+        cursor: 'pointer',
+      },
+      bgColorDot: {
+        width: 10,
+        height: 10,
+        borderRadius: '50%',
+        border: '1px solid rgba(255,255,255,0.4)',
+        display: 'inline-block',
       },
       swatch: {
         width: 30,
