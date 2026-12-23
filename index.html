@@ -27,7 +27,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v4';
+    const STORAGE_KEY = 'knit_pattern_studio_v5';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -55,6 +55,14 @@
         Array.from({ length: cols }, () => ({ color: bgColor, symbol: '' }))
       );
 
+    const createNewPattern = (id, name, rows = 2, cols = 5) => ({
+      id,
+      name,
+      rows,
+      cols,
+      grid: createEmptyGrid(rows, cols, '#F5F5F7'),
+    });
+
     const getContrastText = (hex) => {
       if (!hex || hex.length < 7) return '#111111';
       const r = parseInt(hex.slice(1, 3), 16);
@@ -73,27 +81,33 @@
           console.error('Failed to load state', e);
         }
         return {
-          rows: 5,
-          cols: 5,
-          grid: createEmptyGrid(5, 5, '#F5F5F7'),
+          patterns: [
+            createNewPattern('p_1', '1번', 3, 5),
+          ],
+          activePatternId: 'p_1',
           palette: DEFAULT_PALETTE,
           customSymbols: [],
           repeatX: 3,
-          repeatY: 2,
         };
       };
 
       const initial = loadInitialState();
 
-      const [rows, setRows] = useState(initial.rows);
-      const [cols, setCols] = useState(initial.cols);
-      const [grid, setGrid] = useState(initial.grid);
-      const [palette, setPalette] = useState(initial.palette);
+      const [patterns, setPatterns] = useState(
+        initial.patterns && initial.patterns.length > 0
+          ? initial.patterns
+          : [createNewPattern('p_1', '1번', 3, 5)]
+      );
+      const [activePatternId, setActivePatternId] = useState(
+        initial.activePatternId || (initial.patterns?.[0]?.id ?? 'p_1')
+      );
+      const [palette, setPalette] = useState(initial.palette || DEFAULT_PALETTE);
       const [customSymbols, setCustomSymbols] = useState(initial.customSymbols || []);
       const [repeatX, setRepeatX] = useState(initial.repeatX || 3);
-      const [repeatY, setRepeatY] = useState(initial.repeatY || 2);
 
-      const [selectedColor, setSelectedColor] = useState(initial.palette[2] || '#FF6B35');
+      const [selectedColor, setSelectedColor] = useState(
+        (initial.palette && initial.palette[2]) || '#FF6B35'
+      );
       const [customColor, setCustomColor] = useState('#FF6B35');
       const [selectedSymbol, setSelectedSymbol] = useState('');
       const [toolMode, setToolMode] = useState('paint'); // 'paint' | 'colorOnly' | 'symbolOnly'
@@ -109,78 +123,114 @@
       const isDrawingRef = useRef(false);
       const lastCellRef = useRef(null);
 
-      // 전체 기호 목록 (기본 + 사용자 추가)
+      // 현재 선택된 탭 패턴
+      const activePattern =
+        patterns.find((p) => p.id === activePatternId) || patterns[0];
+      const { rows, cols, grid } = activePattern;
+
       const allSymbols = [...DEFAULT_SYMBOLS, ...customSymbols];
 
-      // localStorage 자동 저장 (커스텀 기호 포함)
+      // localStorage 자동 저장
       useEffect(() => {
         try {
           localStorage.setItem(
             STORAGE_KEY,
             JSON.stringify({
-              rows,
-              cols,
-              grid,
+              patterns,
+              activePatternId,
               palette,
               customSymbols,
               repeatX,
-              repeatY,
             })
           );
         } catch (e) {
           console.error('Failed to save state', e);
         }
-      }, [rows, cols, grid, palette, customSymbols, repeatX, repeatY]);
+      }, [patterns, activePatternId, palette, customSymbols, repeatX]);
 
-      // 코수/단수 변경 시 즉시 반영
-      const resizeGrid = (nextCols, nextRows) => {
-        const safeCols = Math.max(1, Math.min(30, nextCols));
-        const safeRows = Math.max(1, Math.min(30, nextRows));
-        if (safeCols === cols && safeRows === rows) return;
-
-        setHistory((prev) => [
-          ...prev.slice(-19),
-          { rows, cols, grid: grid.map((r) => r.map((c) => ({ ...c }))) },
-        ]);
-
-        const newGrid = Array.from({ length: safeRows }, (_, r) =>
-          Array.from({ length: safeCols }, (_, c) => {
-            const srcRow = r - (safeRows - rows);
-            const srcCol = c;
-            if (srcRow >= 0 && srcRow < rows && srcCol >= 0 && srcCol < cols) {
-              return { ...grid[srcRow][srcCol] };
-            }
-            return { color: '#F5F5F7', symbol: '' };
-          })
+      // 현재 탭 패턴 업데이트 헬퍼
+      const updateActivePattern = (updater) => {
+        setPatterns((prev) =>
+          prev.map((p) => (p.id === activePattern.id ? updater(p) : p))
         );
-        setRows(safeRows);
-        setCols(safeCols);
-        setGrid(newGrid);
       };
 
       const pushHistory = () => {
         setHistory((prev) => [
           ...prev.slice(-19),
-          { rows, cols, grid: grid.map((r) => r.map((c) => ({ ...c }))) },
+          patterns.map((p) => ({
+            ...p,
+            grid: p.grid.map((r) => r.map((c) => ({ ...c }))),
+          })),
         ]);
       };
 
       const handleUndo = () => {
         if (history.length === 0) return;
         const last = history[history.length - 1];
-        setRows(last.rows);
-        setCols(last.cols);
-        setGrid(last.grid);
+        setPatterns(last);
+        if (!last.some((p) => p.id === activePatternId)) {
+          setActivePatternId(last[0].id);
+        }
         setHistory((prev) => prev.slice(0, -1));
       };
 
+      // 새 패턴 탭 추가
+      const handleAddPatternTab = () => {
+        pushHistory();
+        const nextNum = patterns.length + 1;
+        const newId = `p_${Date.now()}`;
+        const newPattern = createNewPattern(newId, `${nextNum}번`, rows, cols);
+        setPatterns((prev) => [...prev, newPattern]);
+        setActivePatternId(newId);
+      };
+
+      // 패턴 탭 삭제
+      const handleDeletePatternTab = (e, id) => {
+        e.stopPropagation();
+        if (patterns.length <= 1) return;
+        pushHistory();
+        const filtered = patterns.filter((p) => p.id !== id);
+        // 탭 이름 번호 재정렬 (1번, 2번, 3번...)
+        const renumbered = filtered.map((p, idx) => ({
+          ...p,
+          name: `${idx + 1}번`,
+        }));
+        setPatterns(renumbered);
+        if (activePatternId === id) {
+          setActivePatternId(renumbered[0].id);
+        }
+      };
+
+      // 코수/단수 변경 시 현재 탭 즉시 반영
+      const resizeGrid = (nextCols, nextRows) => {
+        const safeCols = Math.max(1, Math.min(30, nextCols));
+        const safeRows = Math.max(1, Math.min(30, nextRows));
+        if (safeCols === cols && safeRows === rows) return;
+
+        pushHistory();
+        updateActivePattern((p) => {
+          const newGrid = Array.from({ length: safeRows }, (_, r) =>
+            Array.from({ length: safeCols }, (_, c) => {
+              const srcRow = r - (safeRows - p.rows);
+              const srcCol = c;
+              if (srcRow >= 0 && srcRow < p.rows && srcCol >= 0 && srcCol < p.cols) {
+                return { ...p.grid[srcRow][srcCol] };
+              }
+              return { color: '#F5F5F7', symbol: '' };
+            })
+          );
+          return { ...p, rows: safeRows, cols: safeCols, grid: newGrid };
+        });
+      };
+
       const applyToolToCell = (rIdx, cIdx) => {
-        const key = `${rIdx}-${cIdx}`;
+        const key = `${activePattern.id}-${rIdx}-${cIdx}`;
         if (lastCellRef.current === key) return;
         lastCellRef.current = key;
 
-        setGrid((prev) => {
-          const next = prev.map((row) => row.slice());
+        updateActivePattern((p) => {
+          const next = p.grid.map((row) => row.slice());
           const cell = { ...next[rIdx][cIdx] };
           if (toolMode === 'paint') {
             cell.color = selectedColor;
@@ -191,7 +241,7 @@
             cell.symbol = selectedSymbol;
           }
           next[rIdx][cIdx] = cell;
-          return next;
+          return { ...p, grid: next };
         });
       };
 
@@ -226,14 +276,13 @@
         lastCellRef.current = null;
       };
 
-      // 마우스 휠로 원본 패턴 칸 크기 확대/축소
+      // 마우스 휠 확대/축소
       const handleEditorWheel = (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 4 : -4;
         setCellSize((prev) => Math.max(14, Math.min(72, prev + delta)));
       };
 
-      // 마우스 휠로 반복 미리보기 칸 크기 확대/축소
       const handlePreviewWheel = (e) => {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 2 : -2;
@@ -267,7 +316,6 @@
         setShowAddSymbol(false);
       };
 
-      // 커스텀 기호 삭제
       const handleDeleteCustomSymbol = (e, id, display) => {
         e.stopPropagation();
         setCustomSymbols((prev) => prev.filter((s) => s.id !== id));
@@ -277,22 +325,29 @@
       };
 
       const handleClear = () => {
-        if (!window.confirm('현재 패턴을 모두 지울까요?')) return;
+        if (!window.confirm(`${activePattern.name} 탭의 패턴을 모두 지울까요?`)) return;
         pushHistory();
-        setGrid(createEmptyGrid(rows, cols, '#F5F5F7'));
+        updateActivePattern((p) => ({
+          ...p,
+          grid: createEmptyGrid(p.rows, p.cols, '#F5F5F7'),
+        }));
       };
 
-      // 오른쪽 반복 패턴을 JPG 파일로 내보내기
+      // 미리보기 및 JPG 내보내기용: 1번 탭(아래) -> 2번 탭 -> ... 순서로 행 리스트 생성
+      const stackedPatterns = [...patterns].reverse(); // 화면 위쪽부터 렌더링되므로 역순
+      const maxColsPerRow = Math.max(...patterns.map((p) => p.cols));
+      const totalPreviewCols = maxColsPerRow * repeatX;
+      const totalPreviewRows = patterns.reduce((sum, p) => sum + p.rows, 0);
+
+      // JPG 파일 내보내기
       const handleExportJPG = () => {
-        const totalRows = rows * repeatY;
-        const totalCols = cols * repeatX;
         const exportCell = 40;
         const padding = 28;
         const headerHeight = 44;
 
         const canvas = document.createElement('canvas');
-        canvas.width = totalCols * exportCell + padding * 2;
-        canvas.height = totalRows * exportCell + padding * 2 + headerHeight;
+        canvas.width = totalPreviewCols * exportCell + padding * 2;
+        canvas.height = totalPreviewRows * exportCell + padding * 2 + headerHeight;
         const ctx = canvas.getContext('2d');
 
         ctx.fillStyle = '#FFFFFF';
@@ -303,66 +358,73 @@
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(
-          `뜨개 패턴 (원본 ${cols}코×${rows}단 / 반복 ${totalCols}코×${totalRows}단)`,
+          `뜨개 패턴 (${patterns.length}개 탭 · 가로 ${repeatX}반복 · 총 ${totalPreviewCols}코×${totalPreviewRows}단)`,
           padding,
           padding + headerHeight / 2 - 4
         );
 
         const startX = padding;
-        const startY = padding + headerHeight;
+        let currentY = padding + headerHeight;
 
-        for (let r = 0; r < totalRows; r++) {
-          for (let c = 0; c < totalCols; c++) {
-            const cell = grid[r % rows][c % cols];
-            const x = startX + c * exportCell;
-            const y = startY + r * exportCell;
+        stackedPatterns.forEach((pat, pIdx) => {
+          const patColsTotal = pat.cols * repeatX;
+          for (let r = 0; r < pat.rows; r++) {
+            for (let c = 0; c < patColsTotal; c++) {
+              const cell = pat.grid[r][c % pat.cols];
+              const x = startX + c * exportCell;
+              const y = currentY + r * exportCell;
 
-            ctx.fillStyle = cell.color;
-            ctx.fillRect(x, y, exportCell, exportCell);
+              ctx.fillStyle = cell.color;
+              ctx.fillRect(x, y, exportCell, exportCell);
 
-            ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x, y, exportCell, exportCell);
+              ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(x, y, exportCell, exportCell);
 
-            if (cell.symbol) {
-              ctx.fillStyle = getContrastText(cell.color);
-              ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(cell.symbol, x + exportCell / 2, y + exportCell / 2 + 1);
+              if (cell.symbol) {
+                ctx.fillStyle = getContrastText(cell.color);
+                ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(cell.symbol, x + exportCell / 2, y + exportCell / 2 + 1);
+              }
             }
           }
-        }
 
-        ctx.strokeStyle = '#4B96FF';
-        ctx.lineWidth = 3;
-        for (let rx = 1; rx < repeatX; rx++) {
-          const x = startX + rx * cols * exportCell;
-          ctx.beginPath();
-          ctx.moveTo(x, startY);
-          ctx.lineTo(x, startY + totalRows * exportCell);
-          ctx.stroke();
-        }
-        for (let ry = 1; ry < repeatY; ry++) {
-          const y = startY + ry * rows * exportCell;
-          ctx.beginPath();
-          ctx.moveTo(startX, y);
-          ctx.lineTo(startX + totalCols * exportCell, y);
-          ctx.stroke();
-        }
+          // 반복 경계선 (세로)
+          ctx.strokeStyle = '#4B96FF';
+          ctx.lineWidth = 2.5;
+          for (let rx = 1; rx < repeatX; rx++) {
+            const x = startX + rx * pat.cols * exportCell;
+            ctx.beginPath();
+            ctx.moveTo(x, currentY);
+            ctx.lineTo(x, currentY + pat.rows * exportCell);
+            ctx.stroke();
+          }
+
+          // 탭 경계선 (가로)
+          if (pIdx < stackedPatterns.length - 1) {
+            const bottomY = currentY + pat.rows * exportCell;
+            ctx.strokeStyle = '#FF6B35';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(startX, bottomY);
+            ctx.lineTo(startX + patColsTotal * exportCell, bottomY);
+            ctx.stroke();
+          }
+
+          currentY += pat.rows * exportCell;
+        });
 
         ctx.strokeStyle = '#121212';
         ctx.lineWidth = 2;
-        ctx.strokeRect(startX, startY, totalCols * exportCell, totalRows * exportCell);
+        ctx.strokeRect(startX, padding + headerHeight, totalPreviewCols * exportCell, totalPreviewRows * exportCell);
 
         const link = document.createElement('a');
-        link.download = `knit-pattern-${totalCols}x${totalRows}.jpg`;
+        link.download = `knit-pattern-${patterns.length}tabs-${totalPreviewCols}x${totalPreviewRows}.jpg`;
         link.href = canvas.toDataURL('image/jpeg', 0.95);
         link.click();
       };
-
-      const totalPreviewRows = rows * repeatY;
-      const totalPreviewCols = cols * repeatX;
 
       return (
         <div
@@ -376,7 +438,7 @@
             <div>
               <h1 style={styles.title}>뜨개 패턴 스튜디오</h1>
               <span style={styles.subtitle}>
-                원본 {cols}×{rows} · 반복 {totalPreviewCols}×{totalPreviewRows}
+                현재 {activePattern.name} ({cols}×{rows}) · 전체 {totalPreviewCols}코×{totalPreviewRows}단
               </span>
             </div>
             <div style={styles.headerActions}>
@@ -398,10 +460,48 @@
 
           {/* 2. 메인 영역: 왼쪽(원본 제작) / 오른쪽(실시간 반복) */}
           <div style={styles.workspace}>
-            {/* 왼쪽: 원본 패턴 제작 화면 */}
+            {/* 왼쪽: 멀티 탭 원본 패턴 제작 화면 */}
             <section style={styles.editorSection}>
+              {/* 탭 바 */}
+              <div style={styles.tabBar}>
+                {patterns.map((p) => {
+                  const isActive = p.id === activePattern.id;
+                  return (
+                    <div key={p.id} style={styles.tabWrap}>
+                      <button
+                        onClick={() => setActivePatternId(p.id)}
+                        style={{
+                          ...styles.tabBtn,
+                          backgroundColor: isActive ? '#4B96FF' : '#1c1c1e',
+                          color: isActive ? '#FFFFFF' : '#A1A1A6',
+                          fontWeight: isActive ? 700 : 500,
+                        }}
+                      >
+                        {p.name}
+                      </button>
+                      {patterns.length > 1 && (
+                        <button
+                          onClick={(e) => handleDeletePatternTab(e, p.id)}
+                          style={styles.deleteTabBadge}
+                          title="탭 삭제"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  onClick={handleAddPatternTab}
+                  style={styles.addTabBtn}
+                  title="새 패턴 탭 추가"
+                >
+                  + 탭 추가
+                </button>
+              </div>
+
               <div style={styles.sectionHeader}>
-                <span style={styles.sectionTitle}>패턴 원본 (휠 확대/축소)</span>
+                <span style={styles.sectionTitle}>{activePattern.name} 원본 (휠 확대/축소)</span>
                 <div style={styles.compactControls}>
                   <span style={styles.smallLabel}>코</span>
                   <button onClick={() => resizeGrid(cols - 1, rows)} style={styles.stepBtn}>
@@ -489,12 +589,12 @@
               </main>
             </section>
 
-            {/* 오른쪽: 실시간 반복 패턴 미리보기 (휠 확대/축소) */}
+            {/* 오른쪽: 탭별 줄 쌓기 실시간 미리보기 */}
             <section style={styles.previewSection}>
               <div style={styles.sectionHeader}>
-                <span style={styles.sectionTitle}>반복 미리보기 (휠 확대/축소)</span>
+                <span style={styles.sectionTitle}>미리보기 (1번부터 아래→위)</span>
                 <div style={styles.compactControls}>
-                  <span style={styles.smallLabel}>가로</span>
+                  <span style={styles.smallLabel}>가로 반복</span>
                   <button
                     onClick={() => setRepeatX((v) => Math.max(1, v - 1))}
                     style={styles.stepBtn}
@@ -508,58 +608,59 @@
                   >
                     +
                   </button>
-
-                  <span style={{ ...styles.smallLabel, marginLeft: 6 }}>세로</span>
-                  <button
-                    onClick={() => setRepeatY((v) => Math.max(1, v - 1))}
-                    style={styles.stepBtn}
-                  >
-                    -
-                  </button>
-                  <span style={styles.stepVal}>{repeatY}</span>
-                  <button
-                    onClick={() => setRepeatY((v) => Math.min(8, v + 1))}
-                    style={styles.stepBtn}
-                  >
-                    +
-                  </button>
                 </div>
               </div>
 
               <div style={styles.previewCanvas} onWheel={handlePreviewWheel}>
                 <div style={styles.gridContainer}>
-                  {Array.from({ length: totalPreviewRows }, (_, pr) => (
-                    <div key={pr} style={styles.gridRow}>
-                      {Array.from({ length: totalPreviewCols }, (_, pc) => {
-                        const cell = grid[pr % rows][pc % cols];
-                        const isRightBorder =
-                          (pc + 1) % cols === 0 && pc !== totalPreviewCols - 1;
-                        const isBottomBorder =
-                          (pr + 1) % rows === 0 && pr !== totalPreviewRows - 1;
-                        return (
-                          <div
-                            key={pc}
-                            style={{
-                              width: previewCellSize,
-                              height: previewCellSize,
-                              backgroundColor: cell.color,
-                              color: getContrastText(cell.color),
-                              fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
-                              borderRight: isRightBorder
-                                ? '1.5px solid rgba(75, 150, 255, 0.8)'
-                                : '0.5px solid rgba(0, 0, 0, 0.15)',
-                              borderBottom: isBottomBorder
-                                ? '1.5px solid rgba(75, 150, 255, 0.8)'
-                                : '0.5px solid rgba(0, 0, 0, 0.15)',
-                              ...styles.previewCell,
-                            }}
-                          >
-                            {cell.symbol}
+                  {stackedPatterns.map((pat, pIdx) => {
+                    const patColsTotal = pat.cols * repeatX;
+                    const isLastInStack = pIdx === stackedPatterns.length - 1;
+                    return (
+                      <div
+                        key={pat.id}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          borderBottom: !isLastInStack
+                            ? '2px solid #FF6B35'
+                            : 'none',
+                        }}
+                      >
+                        {pat.grid.map((row, rIdx) => (
+                          <div key={`${pat.id}-${rIdx}`} style={styles.gridRow}>
+                            {Array.from({ length: patColsTotal }, (_, pc) => {
+                              const cell = row[pc % pat.cols];
+                              const isRightRepeatBorder =
+                                (pc + 1) % pat.cols === 0 && pc !== patColsTotal - 1;
+                              return (
+                                <div
+                                  key={pc}
+                                  style={{
+                                    width: previewCellSize,
+                                    height: previewCellSize,
+                                    backgroundColor: cell.color,
+                                    color: getContrastText(cell.color),
+                                    fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
+                                    borderRight: isRightRepeatBorder
+                                      ? '1.5px solid rgba(75, 150, 255, 0.85)'
+                                      : '0.5px solid rgba(0, 0, 0, 0.15)',
+                                    borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
+                                    ...styles.previewCell,
+                                  }}
+                                >
+                                  {cell.symbol}
+                                </div>
+                              );
+                            })}
+                            <span style={styles.previewTag}>
+                              {rIdx === 0 ? pat.name : ''}
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
-                  ))}
+                        ))}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </section>
@@ -568,7 +669,6 @@
           {/* 3. 하단 도구 모음 (기호 + 자유 색상 팔레트) */}
           <footer style={styles.footer}>
             <div style={styles.scrollStrip}>
-              {/* 기호 맨 앞 + 추가 버튼 */}
               <button
                 onClick={() => setShowAddSymbol(true)}
                 style={styles.addSymbolBtn}
@@ -779,6 +879,57 @@
         backgroundColor: '#161618',
         padding: '8px 12px',
       },
+      tabBar: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        overflowX: 'auto',
+        paddingBottom: 6,
+        marginBottom: 6,
+        borderBottom: '1px solid #2C2C2E',
+        flexShrink: 0,
+      },
+      tabWrap: {
+        position: 'relative',
+        flexShrink: 0,
+      },
+      tabBtn: {
+        padding: '5px 12px',
+        borderRadius: 8,
+        border: '1px solid #2C2C2E',
+        fontSize: 12,
+        cursor: 'pointer',
+      },
+      deleteTabBadge: {
+        position: 'absolute',
+        top: -4,
+        right: -4,
+        width: 15,
+        height: 15,
+        borderRadius: '50%',
+        border: 'none',
+        backgroundColor: '#FFA59E',
+        color: '#121212',
+        fontSize: 10,
+        fontWeight: 700,
+        lineHeight: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 0,
+        cursor: 'pointer',
+      },
+      addTabBtn: {
+        padding: '5px 10px',
+        borderRadius: 8,
+        border: '1px dashed #4B96FF',
+        backgroundColor: 'transparent',
+        color: '#4B96FF',
+        fontSize: 12,
+        fontWeight: 600,
+        flexShrink: 0,
+        cursor: 'pointer',
+      },
       sectionHeader: {
         display: 'flex',
         justifyContent: 'space-between',
@@ -886,6 +1037,13 @@
         fontWeight: 700,
         lineHeight: 1,
         flexShrink: 0,
+      },
+      previewTag: {
+        fontSize: 10,
+        color: '#FF6B35',
+        fontWeight: 700,
+        marginLeft: 6,
+        minWidth: 26,
       },
       rowNumber: {
         width: 24,
