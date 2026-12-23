@@ -27,8 +27,9 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const STORAGE_KEY = 'knit_pattern_studio_v9';
+    const STORAGE_KEY = 'knit_pattern_studio_v10';
     const NEW_TAB_BG = '#FFFFFF';
+    const PREVIEW_BG_COLOR = '#0E0E10';
 
     const DEFAULT_SYMBOLS = [
       { id: 'none', label: '없음', display: '', isCustom: false },
@@ -43,7 +44,6 @@
 
     const DEFAULT_PALETTE = [
       '#FFFFFF',
-      '#F5F5F7',
       '#2C2C2E',
       '#FF6B35',
       '#4B96FF',
@@ -110,7 +110,7 @@
       const [repeatX, setRepeatX] = useState(initial.repeatX || 3);
 
       const [selectedColor, setSelectedColor] = useState(
-        (initial.palette && initial.palette[3]) || '#FF6B35'
+        (initial.palette && initial.palette[2]) || '#FF6B35'
       );
       const [customColor, setCustomColor] = useState('#FF6B35');
       const [selectedSymbol, setSelectedSymbol] = useState('');
@@ -463,8 +463,8 @@
             }
           }
 
-          ctx.strokeStyle = '#4B96FF';
-          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = PREVIEW_BG_COLOR;
+          ctx.lineWidth = 2;
           for (let rx = 1; rx < repeatX; rx++) {
             const x = startX + rx * pat.cols * exportCell;
             ctx.beginPath();
@@ -737,7 +737,7 @@
                                         color: getContrastText(cell.color),
                                         fontSize: Math.max(8, Math.floor(previewCellSize * 0.55)),
                                         borderRight: isRightRepeatBorder
-                                          ? '1.5px solid rgba(75, 150, 255, 0.85)'
+                                          ? `1.5px solid ${PREVIEW_BG_COLOR}`
                                           : '0.5px solid rgba(0, 0, 0, 0.15)',
                                         borderBottom: '0.5px solid rgba(0, 0, 0, 0.15)',
                                         ...styles.previewCell,
@@ -1153,7 +1153,7 @@
         overflow: 'auto',
         WebkitOverflowScrolling: 'touch',
         borderRadius: 8,
-        backgroundColor: '#0E0E10',
+        backgroundColor: PREVIEW_BG_COLOR,
         padding: 8,
       },
       gridContainer: {
