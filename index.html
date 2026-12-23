@@ -130,6 +130,7 @@
 
       const isDrawingRef = useRef(false);
       const lastCellRef = useRef(null);
+      const fileInputRef = useRef(null);
 
       const activePattern =
         patterns.find((p) => p.id === activePatternId) || patterns[0];
@@ -180,6 +181,78 @@
           setActivePatternId(last[0].id);
         }
         setHistory((prev) => prev.slice(0, -1));
+      };
+
+      // 프로젝트 JSON 파일로 저장
+      const handleSaveFile = () => {
+        const data = {
+          version: 1,
+          savedAt: new Date().toISOString(),
+          patterns,
+          activePatternId,
+          palette,
+          customSymbols,
+          repeatX,
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], {
+          type: 'application/json',
+        });
+        const url = URL.createObjectURL(blob);
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `knit-pattern-${dateStr}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+      };
+
+      // 프로젝트 JSON 파일 불러오기
+      const handleLoadFileClick = () => {
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+          fileInputRef.current.click();
+        }
+      };
+
+      const handleFileChange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const parsed = JSON.parse(event.target.result);
+            if (!parsed || !Array.isArray(parsed.patterns) || parsed.patterns.length === 0) {
+              alert('올바른 뜨개 패턴 파일(.json)이 아닙니다.');
+              return;
+            }
+            pushHistory();
+            const loadedPatterns = parsed.patterns.map((p, idx) => ({
+              ...p,
+              id: p.id || `p_${Date.now()}_${idx}`,
+              name: p.name || `${idx + 1}번`,
+              bgColor: p.bgColor || NEW_TAB_BG,
+              grid: p.grid,
+            }));
+            setPatterns(loadedPatterns);
+            const nextActive = loadedPatterns.some((p) => p.id === parsed.activePatternId)
+              ? parsed.activePatternId
+              : loadedPatterns[0].id;
+            setActivePatternId(nextActive);
+            if (Array.isArray(parsed.palette) && parsed.palette.length > 0) {
+              setPalette(parsed.palette);
+            }
+            if (Array.isArray(parsed.customSymbols)) {
+              setCustomSymbols(parsed.customSymbols);
+            }
+            if (typeof parsed.repeatX === 'number' && parsed.repeatX >= 1) {
+              setRepeatX(parsed.repeatX);
+            }
+          } catch (err) {
+            alert('파일을 읽는 중 오류가 발생했습니다.');
+          }
+        };
+        reader.readAsText(file);
       };
 
       // 기본 배경색 설정 버튼 핸들러 (현재 보고 있는 탭만 즉시 변경)
@@ -503,6 +576,15 @@
           onPointerCancel={onPointerUp}
           onPointerLeave={onPointerUp}
         >
+          {/* 숨김 파일 입력 (불러오기용) */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
+          />
+
           {/* 1. 상단 헤더 */}
           <header style={styles.header}>
             <div>
@@ -521,6 +603,12 @@
               </button>
               <button onClick={handleClear} style={{ ...styles.iconBtn, color: '#FFA59E' }}>
                 초기화
+              </button>
+              <button onClick={handleSaveFile} style={styles.iconBtn}>
+                파일 저장
+              </button>
+              <button onClick={handleLoadFileClick} style={styles.iconBtn}>
+                불러오기
               </button>
               <button onClick={handleExportJPG} style={styles.exportBtn}>
                 JPG 내보내기
